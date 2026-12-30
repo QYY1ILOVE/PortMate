@@ -1,8 +1,8 @@
 # PortMate · 游戏联机助手
 
-## Windows x64 · v0.4 Alpha 本地测试版
+## [下载 Windows x64 桌面版 · v0.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.4.0-alpha/PortMate-v0.4-Alpha.exe)
 
-双方使用同一版单文件程序 `PortMate-v0.4-Alpha.exe`，也可按文末步骤构建。旧版邀请不通用。此版尚未发布到 GitHub。
+双方使用同一版单文件程序 `PortMate-v0.4-Alpha.exe`，也可按文末步骤构建。旧版邀请不通用，请重新建房。建议保留默认 TLS 加密。详见[更新说明、测试范围和校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.0-alpha)。
 
 ### [历史下载 · v0.3 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.3.0-alpha/PortMate.exe)
 
