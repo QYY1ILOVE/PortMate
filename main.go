@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	_ "embed"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -44,26 +46,23 @@ func (a *app) close() {
 	a.mode = ""
 	a.key = ""
 }
-func (a *app) action(w http.ResponseWriter, r *http.Request) {
+
+type request struct {
+	Op, Key, IP, Invite string
+	Port                int
+}
+
+func (a *app) run(q request) (map[string]any, error) {
 	a.Lock()
 	defer a.Unlock()
 	a.alive = time.Now()
-	var q struct {
-		Op, Key, IP, Invite string
-		Port                int
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil {
-		http.Error(w, "请求格式不正确", 400)
-		return
-	}
 	res := map[string]any{}
-	fail := func(msg string) { http.Error(w, msg, 400) }
+	fail := func(msg string) (map[string]any, error) { return nil, fmt.Errorf("%s", msg) }
 	switch q.Op {
 	case "scan", "before", "reset":
 		rows, e := snapshot()
 		if e != nil {
-			fail("无法读取本机端口表 · " + e.Error())
-			return
+			return fail("无法读取本机端口表 · " + e.Error())
 		}
 		if q.Op == "before" {
 			a.before = map[string]bool{}
@@ -80,38 +79,32 @@ func (a *app) action(w http.ResponseWriter, r *http.Request) {
 		res["ips"] = addresses()
 	case "host", "join":
 		if a.active != nil {
-			fail("请先结束当前会话")
-			return
+			return fail("请先结束当前会话")
 		}
 		var e error
 		if q.Op == "host" {
 			p, ok := lookup(q.Key)
 			if !ok {
-				fail("端口已变化或不允许共享，请刷新")
-				return
+				return fail("端口已变化或不允许共享，请刷新")
 			}
 			ip, err := netip.ParseAddr(q.IP)
 			if err != nil || !global(ip) {
-				fail("请选择本机公网 IPv6")
-				return
+				return fail("请选择本机公网 IPv6")
 			}
 			a.active, e = host(ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok })
 			a.key = q.Key
 		} else {
 			t, err := parse(strings.TrimSpace(q.Invite), false)
 			if err != nil {
-				fail(err.Error())
-				return
+				return fail(err.Error())
 			}
 			if q.Port < 1024 || q.Port > 65535 {
-				fail("本地端口范围为 1024 到 65535")
-				return
+				return fail("本地端口范围为 1024 到 65535")
 			}
 			a.active, e = join(t, fmt.Sprintf("127.0.0.1:%d", q.Port))
 		}
 		if e != nil {
-			fail("监听失败，请检查地址或端口占用 · " + e.Error())
-			return
+			return fail("监听失败，请检查地址或端口占用 · " + e.Error())
 		}
 		a.mode = q.Op
 		a.expires = time.Now().Add(4 * time.Hour)
@@ -122,8 +115,7 @@ func (a *app) action(w http.ResponseWriter, r *http.Request) {
 		a.close()
 		a.alive = time.Time{}
 	default:
-		fail("未知操作")
-		return
+		return fail("未知操作")
 	}
 	if m := a.active; m != nil {
 		res["mode"] = a.mode
@@ -134,6 +126,19 @@ func (a *app) action(w http.ResponseWriter, r *http.Request) {
 		if a.mode == "host" {
 			res["entry"] = m.ln.Addr().String()
 		}
+	}
+	return res, nil
+}
+func (a *app) action(w http.ResponseWriter, r *http.Request) {
+	var q request
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil {
+		http.Error(w, "请求格式不正确", 400)
+		return
+	}
+	res, err := a.run(q)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
@@ -160,6 +165,26 @@ func (a *app) handler(addr, secret string) http.HandlerFunc {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--desktop" {
+		a := &app{alive: time.Now()}
+		go a.monitor()
+		in := bufio.NewScanner(os.Stdin)
+		out := json.NewEncoder(os.Stdout)
+		for in.Scan() {
+			var q request
+			if json.Unmarshal(in.Bytes(), &q) != nil {
+				return
+			}
+			data, err := a.run(q)
+			if err != nil {
+				data = map[string]any{"error": err.Error()}
+			}
+			if out.Encode(data) != nil || q.Op == "quit" {
+				return
+			}
+		}
+		return
+	}
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		panic(e)
@@ -171,6 +196,9 @@ func main() {
 	fmt.Println("PortMate  |  " + url + "\nKeep this window open. Close it to stop.")
 	go server.Serve(l)
 	exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
+	a.monitor()
+}
+func (a *app) monitor() {
 	for range time.Tick(3 * time.Second) {
 		a.Lock()
 		if time.Since(a.alive) > 2*time.Minute {
