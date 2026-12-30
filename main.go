@@ -66,7 +66,8 @@ func (a *app) close() {
 
 type request struct {
 	Op, Key, IP, Invite string
-	Port                int
+	Port, Limit         int
+	Plain               bool
 }
 
 func (a *app) run(q request) (map[string]any, error) {
@@ -109,12 +110,15 @@ func (a *app) run(q request) (map[string]any, error) {
 			if err != nil || !global(ip) {
 				return fail("请选择本机公网 IPv6")
 			}
-			a.active, e = hostGame(ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok }, p.Proto == "UDP")
+			a.active, e = openRoom(ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok }, p.Proto == "UDP", q.Plain)
 			a.key = q.Key
 		} else {
 			t, err := parse(strings.TrimSpace(q.Invite), false)
 			if err != nil {
 				return fail(err.Error())
+			}
+			if t.Plain != q.Plain {
+				return fail("传输模式未确认，请核对邀请并确认风险")
 			}
 			if q.Port != 0 && (q.Port < 1024 || q.Port > 65535) {
 				return fail("本地端口范围为 1024 到 65535")
@@ -138,6 +142,11 @@ func (a *app) run(q request) (map[string]any, error) {
 		}
 		a.mode = q.Op
 		a.expires = time.Now().Add(4 * time.Hour)
+	case "limit":
+		if a.active == nil || (q.Limit != 0 && q.Limit != 100 && q.Limit != 500 && q.Limit != 1000) {
+			return fail("提醒设置不可用")
+		}
+		a.active.usage.limit = q.Limit
 	case "probe":
 		if a.active == nil || a.mode != "join" {
 			return fail("请先加入好友")
@@ -154,6 +163,8 @@ func (a *app) run(q request) (map[string]any, error) {
 	}
 	res["log"] = a.lastLog
 	if m := a.active; m != nil {
+		m.usage.sample(time.Now(), res)
+		res["plain"] = m.plain
 		res["log"] = m.log.text()
 		res["protocol"] = m.protocol
 		res["testing"] = m.probing.Load()
@@ -208,7 +219,7 @@ func (a *app) handler(addr, secret string) http.HandlerFunc {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--desktop" {
 		a := &app{alive: time.Now()}
-		go a.monitor()
+		go a.monitor(true)
 		in := bufio.NewScanner(os.Stdin)
 		out := json.NewEncoder(os.Stdout)
 		for in.Scan() {
@@ -237,14 +248,17 @@ func main() {
 	fmt.Println("PortMate  |  " + url + "\nKeep this window open. Close it to stop.")
 	go server.Serve(l)
 	exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
-	a.monitor()
+	a.monitor(false)
 }
-func (a *app) monitor() {
+func (a *app) monitor(desktop bool) {
 	for range time.Tick(3 * time.Second) {
 		a.Lock()
 		if time.Since(a.alive) > 2*time.Minute {
 			a.close()
 			a.Unlock()
+			if desktop {
+				continue
+			}
 			return
 		}
 		if a.active != nil {

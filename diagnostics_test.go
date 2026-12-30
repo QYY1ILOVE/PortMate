@@ -39,7 +39,7 @@ func TestProbeAndLogs(t *testing.T) {
 		s.Close()
 		t.Fatal("probe reached game")
 	}
-	if strings.Contains(j.log.text()+h.log.text(), "PM2-") || strings.Contains(h.log.text(), "::1") {
+	if strings.Contains(j.log.text()+h.log.text(), "PM4-") || strings.Contains(h.log.text(), "::1") {
 		t.Fatal("credential/address leak")
 	}
 	ticket.Secret[0] ^= 2
@@ -82,13 +82,15 @@ func TestHandshakeTimeout(t *testing.T) {
 	}
 	t.Log(j.log.text())
 }
-func TestUDP(t *testing.T) {
+func TestUDP(t *testing.T)      { testUDPMode(t, false) }
+func TestPlainUDP(t *testing.T) { testUDPMode(t, true) }
+func testUDPMode(t *testing.T, plain bool) {
 	game, e := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer game.Close()
-	h, e := hostGame(netip.IPv6Loopback(), game.LocalAddr().String(), func() bool { return true }, true)
+	h, e := openRoom(netip.IPv6Loopback(), game.LocalAddr().String(), func() bool { return true }, true, plain)
 	if e != nil {
 		t.Fatal(e)
 	}

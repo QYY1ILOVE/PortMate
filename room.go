@@ -23,7 +23,7 @@ import (
 
 type ticket struct {
 	Addr        netip.AddrPort
-	UDP         bool
+	UDP, Plain  bool
 	Pin, Secret [32]byte
 }
 
@@ -36,18 +36,24 @@ func (t ticket) encode() string {
 	} else {
 		b = append(b, 0)
 	}
-	return "PM2-" + base64.RawURLEncoding.EncodeToString(b)
+	prefix := "PM4-"
+	if t.Plain {
+		prefix = "PX4-"
+		b[82] |= 2
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(b)
 }
 func parse(s string, test bool) (t ticket, err error) {
-	invalid := errors.New("请双方更新至 v0.3，使用完整的 PM2- 新邀请")
-	if len(s) < 5 || s[:4] != "PM2-" {
+	invalid := errors.New("请双方更新至 v0.4，使用完整的新邀请")
+	if len(s) < 5 || (s[:4] != "PM4-" && s[:4] != "PX4-") {
 		return t, invalid
 	}
 	b, e := base64.RawURLEncoding.DecodeString(s[4:])
-	if e != nil || len(b) != 83 || b[82] > 1 || t.Addr.UnmarshalBinary(b[:18]) != nil || t.Addr.Port() < 1024 || !(global(t.Addr.Addr()) || test && t.Addr.Addr() == netip.IPv6Loopback()) {
+	if e != nil || len(b) != 83 || b[82] > 3 || (b[82]&2 != 0) != (s[:4] == "PX4-") || t.Addr.UnmarshalBinary(b[:18]) != nil || t.Addr.Port() < 1024 || !(global(t.Addr.Addr()) || test && t.Addr.Addr() == netip.IPv6Loopback()) {
 		return t, invalid
 	}
-	t.UDP = b[82] == 1
+	t.Plain = s[:4] == "PX4-"
+	t.UDP = b[82]&1 == 1
 	copy(t.Pin[:], b[18:50])
 	copy(t.Secret[:], b[50:])
 	return t, nil
@@ -55,6 +61,8 @@ func parse(s string, test bool) (t ticket, err error) {
 func global(a netip.Addr) bool { return a.Is6() && a.Zone() == "" && a.As16()[0]&0xe0 == 0x20 }
 
 type room struct {
+	usage               traffic
+	plain               bool
 	ln                  net.Listener
 	udp                 *net.UDPConn
 	info, protocol      string
@@ -70,6 +78,7 @@ type room struct {
 
 func newRoom(udp bool) *room {
 	r := &room{protocol: "TCP", sockets: map[net.Conn]bool{}}
+	r.usage.start = time.Now()
 	if udp {
 		r.protocol = "UDP"
 	}
@@ -129,7 +138,7 @@ func (r *room) serve(l net.Listener, handle func(net.Conn) error) {
 		}
 	}()
 }
-func (a *attempt) pipe(game net.Conn, wire *tls.Conn) {
+func (a *attempt) pipe(game net.Conn, wire net.Conn) {
 	r := a.room
 	game.SetDeadline(time.Time{})
 	wire.SetDeadline(time.Time{})
@@ -166,7 +175,11 @@ func (a *attempt) pipe(game net.Conn, wire *tls.Conn) {
 	}()
 	x := <-done
 	game.Close()
-	wire.NetConn().Close()
+	if secure, ok := wire.(*tls.Conn); ok {
+		secure.NetConn().Close()
+	} else {
+		wire.Close()
+	}
 	y := <-done
 	a.log(fmt.Sprintf("结束 · %s %d B · %s %d B · 首先结束的方向 %s，%s", x.direction, x.n, y.direction, y.n, x.direction, reason(x.err)))
 }
@@ -174,6 +187,9 @@ func host(ip netip.Addr, target string, owned func() bool) (*room, error) {
 	return hostGame(ip, target, owned, false)
 }
 func hostGame(ip netip.Addr, target string, owned func() bool, udp bool) (*room, error) {
+	return openRoom(ip, target, owned, udp, false)
+}
+func openRoom(ip netip.Addr, target string, owned func() bool, udp, plain bool) (*room, error) {
 	key, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if e != nil {
 		return nil, e
@@ -193,48 +209,66 @@ func hostGame(ip netip.Addr, target string, owned func() bool, udp bool) (*room,
 	rand.Read(t.Secret[:])
 
 	t.UDP = udp
+	t.Plain = plain
 	r := newRoom(udp)
+	r.plain = plain
 	r.info = t.encode()
+	r.log.add(linkHint(ip))
+	if plain {
+		r.log.add("风险 · 明文兼容 · 游戏数据未加密")
+	}
 	_, p, _ := net.SplitHostPort(target)
 	r.log.add(fmt.Sprintf("房主 · IPv6 TCP %d 监听中 → 本机 %s %s · 等待好友测试", t.Addr.Port(), r.protocol, p))
 	r.serve(l, func(c net.Conn) error {
-		a := r.trace("收到 IPv6 TCP 连接 · 开始 TLS 握手")
+		a := r.trace("收到 IPv6 TCP 连接")
 		c.SetDeadline(time.Now().Add(15 * time.Second))
-		raw := &handshakeConn{Conn: c}
-		wire := tls.Server(raw, cfg)
-		err := wire.Handshake()
-		a.handshakeStats(raw)
-		if err != nil {
-			return a.failure("TLS 握手", err)
+		raw := &handshakeConn{Conn: c, usage: &r.usage}
+		var wire net.Conn
+		var op [1]byte
+		if plain {
+			a.log("明文兼容 · 验证一次性挑战")
+			stream, err := beginCompat(raw, t, true)
+			if err != nil {
+				return a.failure("交换明文挑战", err)
+			}
+			wire = stream
+			if _, err = io.ReadFull(wire, op[:]); err != nil {
+				return a.failure("明文邀请验证", err)
+			}
+		} else {
+			a.log("开始 TLS 握手")
+			secure := tls.Server(raw, cfg)
+			err := secure.Handshake()
+			a.handshakeStats(raw)
+			if err != nil {
+				return a.failure("TLS 握手", err)
+			}
+			wire = secure
+			a.log("TLS 1.3 握手成功 · 等待邀请验证")
+			c.SetDeadline(time.Now().Add(10 * time.Second))
+			var proof [33]byte
+			if _, err := io.ReadFull(wire, proof[:]); err != nil {
+				return a.failure("接收邀请凭证", err)
+			}
+			if subtle.ConstantTimeCompare(t.Secret[:], proof[:32]) != 1 {
+				wire.Write([]byte{2})
+				return a.failure("邀请无效", nil)
+			}
+			op[0] = proof[32]
 		}
-		a.log("TLS 1.3 握手成功 · 等待邀请验证")
-		c.SetDeadline(time.Now().Add(10 * time.Second))
-		var proof [33]byte
-		if _, err := io.ReadFull(wire, proof[:]); err != nil {
-			return a.failure("接收邀请凭证", err)
-		}
-		if subtle.ConstantTimeCompare(t.Secret[:], proof[:32]) != 1 || proof[32] > 1 {
-			wire.Write([]byte{2})
-			return a.failure("邀请无效", nil)
+		if op[0] > 1 {
+			return a.failure("指令无效", nil)
 		}
 		if !owned() {
 			wire.Write([]byte{3})
 			return a.failure("游戏端口归属已改变", nil)
 		}
 		a.log("邀请与本机端口归属验证通过")
-		if proof[32] == 1 {
+		if op[0] == 1 {
 			if _, err := wire.Write([]byte{1}); err != nil {
 				return a.failure("答复测试", err)
 			}
-			var block [4096]byte
-			if _, err := io.ReadFull(wire, block[:]); err != nil {
-				return a.failure("接收测试数据", err)
-			}
-			if _, err := wire.Write(block[:]); err != nil {
-				return a.failure("返回测试数据", err)
-			}
-			a.log("连通测试 · 已回送 4096 B · 未连接游戏")
-			return nil
+			return a.checkBlocks(wire, true)
 		}
 		a.log("准备转发到本机 " + r.protocol + " " + p)
 		game, err := net.DialTimeout(map[bool]string{true: "udp4", false: "tcp4"}[udp], target, 3*time.Second)
@@ -268,32 +302,47 @@ func (r *room) connect(game net.Conn) error {
 		return a.failure("会话已结束或连接数已满", nil)
 	}
 	defer r.release(peer)
-	a.log("TCP 已连接 · 开始 TLS 握手")
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13,
-		// Authenticate the exact certificate in the invitation instead of a public CA.
-		InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) != 1 || sha256.Sum256(cs.PeerCertificates[0].Raw) != t.Pin {
-				return errPin
-			}
-			return nil
-		}}
-
+	a.log("TCP 已连接 · " + linkHint(peer.LocalAddr().(*net.TCPAddr).AddrPort().Addr()))
 	peer.SetDeadline(time.Now().Add(15 * time.Second))
-	raw := &handshakeConn{Conn: peer}
-	wire := tls.Client(raw, cfg)
-	e = wire.Handshake()
-	a.handshakeStats(raw)
-	if e != nil {
-		return a.failure("TLS 握手或证书验证", e)
-	}
-	a.log("TLS 1.3 与房主指纹验证通过 · 发送邀请凭证")
-	peer.SetDeadline(time.Now().Add(10 * time.Second))
-	proof := append(t.Secret[:], byte(0))
+	raw := &handshakeConn{Conn: peer, usage: &r.usage}
+	var wire net.Conn
+	op := byte(0)
 	if probe {
-		proof[32] = 1
+		op = 1
 	}
-	if _, e = wire.Write(proof); e != nil {
-		return a.failure("发送邀请凭证", e)
+	if t.Plain {
+		a.log("明文兼容 · 验证一次性挑战")
+		stream, err := beginCompat(raw, *t, false)
+		if err != nil {
+			return a.failure("交换明文挑战", err)
+		}
+		wire = stream
+		if _, err = wire.Write([]byte{op}); err != nil {
+			return a.failure("明文邀请验证", err)
+		}
+	} else {
+		a.log("开始 TLS 握手")
+		cfg := &tls.Config{MinVersion: tls.VersionTLS13,
+			// Authenticate the exact certificate in the invitation instead of a public CA.
+			InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
+				if len(cs.PeerCertificates) != 1 || sha256.Sum256(cs.PeerCertificates[0].Raw) != t.Pin {
+					return errPin
+				}
+				return nil
+			}}
+
+		secure := tls.Client(raw, cfg)
+		wire = secure
+		e = secure.Handshake()
+		a.handshakeStats(raw)
+		if e != nil {
+			return a.failure("TLS 握手或证书验证", e)
+		}
+		a.log("TLS 1.3 与房主指纹验证通过 · 发送邀请凭证")
+		peer.SetDeadline(time.Now().Add(10 * time.Second))
+		if _, e = wire.Write(append(t.Secret[:], op)); e != nil {
+			return a.failure("发送邀请凭证", e)
+		}
 	}
 	var ok [1]byte
 	if _, e = io.ReadFull(wire, ok[:]); e != nil {
@@ -312,16 +361,7 @@ func (r *room) connect(game net.Conn) error {
 		return a.failure("不兼容的响应", nil)
 	}
 	if probe {
-		var sent, back [4096]byte
-		rand.Read(sent[:])
-		if _, e = wire.Write(sent[:]); e != nil {
-			return a.failure("发送测试数据", e)
-		}
-		if _, e = io.ReadFull(wire, back[:]); e != nil || !bytes.Equal(sent[:], back[:]) {
-			return a.failure("4096 B 回传校验", e)
-		}
-		a.log("连通测试通过 · 双向 4096 B · 请在游戏内加入")
-		return nil
+		return a.checkBlocks(wire, false)
 	}
 	a.pipe(game, wire)
 	return nil
@@ -340,6 +380,10 @@ func (r *room) probe() {
 func join(t ticket, local string) (*room, error) {
 	r := newRoom(t.UDP)
 	r.remote = &t
+	r.plain = t.Plain
+	if t.Plain {
+		r.log.add("风险 · 明文兼容 · 游戏数据未加密")
+	}
 	if t.UDP {
 		if e := r.startUDP(local); e != nil {
 			return nil, e
@@ -360,4 +404,36 @@ func join(t ticket, local string) (*room, error) {
 	_, port, _ := net.SplitHostPort(r.info)
 	r.log.add("客机 · 本机 " + r.protocol + " " + port + " 已就绪 · 等待游戏连接")
 	return r, nil
+}
+func (a *attempt) checkBlocks(wire net.Conn, host bool) error {
+	for _, size := range []int{64, 1200, 1704, 4096} {
+		start := time.Now()
+		wire.SetDeadline(start.Add(8 * time.Second))
+		sent := make([]byte, size)
+		if !host {
+			rand.Read(sent)
+			if _, err := wire.Write(sent); err != nil {
+				return a.failure(fmt.Sprintf("发往房主 %d B", size), err)
+			}
+		}
+		back := make([]byte, size)
+		if n, err := io.ReadFull(wire, back); err != nil {
+			return a.failure(fmt.Sprintf("测试接收 %d/%d B", n, size), err)
+		}
+		if host {
+			if _, err := wire.Write(back); err != nil {
+				return a.failure(fmt.Sprintf("回送 %d B", size), err)
+			}
+			a.log(fmt.Sprintf("已回送 %d B · 未连接游戏", size))
+		} else {
+			if !bytes.Equal(sent, back) {
+				return a.failure("测试内容不符", nil)
+			}
+			a.log(fmt.Sprintf("双向校验 %d B · 往返 %d ms", size, time.Since(start).Milliseconds()))
+		}
+	}
+	if !host {
+		a.log("连通测试通过 · 请在游戏内加入")
+	}
+	return nil
 }

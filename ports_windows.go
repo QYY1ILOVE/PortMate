@@ -143,3 +143,24 @@ func lookup(key string) (endpoint, bool) {
 	}
 	return endpoint{}, false
 }
+
+// Windows x64 MIB_IPINTERFACE_ROW, see netioapi.h. The per-family
+// NlMtu can differ from the adapter MTU returned by net.Interfaces.
+func ipv6MTU(index int) uint32 {
+	var row struct {
+		Family uint16
+		_      [6]byte
+		Luid   uint64
+		Index  uint32
+		_      [132]byte
+		NlMtu  uint32
+		_      [32]byte
+	}
+	row.Family = syscall.AF_INET6
+	row.Index = uint32(index)
+	rc, _, _ := iphlp.NewProc("GetIpInterfaceEntry").Call(uintptr(unsafe.Pointer(&row)))
+	if rc != 0 || row.NlMtu == 0xffffffff {
+		return 0
+	}
+	return row.NlMtu
+}

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// One authenticated TLS stream per local sender. Framing preserves datagrams,
+// One authenticated stream per local sender. Framing preserves datagrams,
 // but a lost network segment can delay later packets (TCP head-of-line blocking).
 const maxDatagram = 65507
 

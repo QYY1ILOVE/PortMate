@@ -75,13 +75,15 @@ func TestDetect(t *testing.T) {
 		}
 	}
 }
-func TestRelay(t *testing.T) {
+func TestRelay(t *testing.T)      { testRelayMode(t, false) }
+func TestPlainRelay(t *testing.T) { testRelayMode(t, true) }
+func testRelayMode(t *testing.T, plain bool) {
 	game, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer game.Close()
-	r, e := host(netip.IPv6Loopback(), game.Addr().String(), func() bool { return true })
+	r, e := openRoom(netip.IPv6Loopback(), game.Addr().String(), func() bool { return true }, false, plain)
 	if e != nil {
 		t.Fatal(e)
 	}
