@@ -1,0 +1,7 @@
+*.exe
+*.zip
+.cache/
+go/
+go-list.json
+dist/
+
