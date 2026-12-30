@@ -15,12 +15,16 @@ class GamePort{
 class Reply{
     public string mode,info,until,entry,error;
     public int count,failed;
+    public string log,protocol;
+    public ulong sent,received;
+    public bool testing;
     public GamePort[] rows;
-    public string[] ips;
+    public string[] ips,bindings;
 }
 class Engine : IDisposable {
     Process core;
     string path;
+    public int Id {get{return core.Id;}}
     JavaScriptSerializer json=new JavaScriptSerializer();
     public Engine(){
         var name="PortMate-"+Guid.NewGuid().ToString("N")+".exe";
@@ -52,6 +56,16 @@ class Engine : IDisposable {
         if(d.error!=null)throw new Exception(d.error);
         return d;
     }
+    public Process AllowRoom(int port){
+        if(port<1024 || port>65535 || core.HasExited)throw new Exception("请检查房间端口");
+        string script;
+        using(var reader=new StreamReader(typeof(Engine).Assembly.GetManifestResourceStream("firewall")))
+            script="$engineId="+core.Id+"; $port="+port+"; "+reader.ReadToEnd();
+        string ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        return Process.Start(new ProcessStartInfo(ps,"-NoProfile -NonInteractive -Command \""+script+"\""){
+            Verb="runas",UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden
+        });
+    }
     public void Dispose(){
         if(core!=null){
             try{core.StandardInput.Close();if(!core.WaitForExit(1600))core.Kill();}catch{}
@@ -66,6 +80,11 @@ class PortMate:Form{
     readonly Panel page=new Panel{Bounds=new Rectangle(32,84,840,510)};
     readonly Color bg=Art.Hex("F4F7FC");
     Label network,stats,notice;
+    TextBox logBox;
+    ActionButton testButton;
+    string previousLog="";
+    Process guard;
+    int guardPort;
     string[] ips=new string[0];
     GamePort selected;
     bool live,waiting;
@@ -112,15 +131,15 @@ class PortMate:Form{
         network=L(this,"正在检查网络",310,22,441,36,14,"416182");
         network.TextAlign=ContentAlignment.MiddleRight;
         B(this,"使用帮助",766,20,106,HelpPage,false,40);
-        L(this,"PortMate   /   0.2  Alpha      ·      Windows",32,595,355,28,12,"687895");
-        var footer=L(this,"不使用中继    ·    不修改防火墙",477,595,395,28,12,"687895");
+        L(this,"PortMate   /   0.3  Alpha      ·      Windows",32,595,355,28,12,"687895");
+        var footer=L(this,"不使用中继    ·    按需临时放行",477,595,395,28,12,"687895");
         footer.TextAlign=ContentAlignment.MiddleRight;
         FormClosing+=(s,e)=>{if(live && !ConfirmStop())e.Cancel=true;};
         pulse.Tick+=(s,e)=>{
             try{
                 var d=core.Call("status");
                 if(live){
-                    if(d.mode==null){live=false;Home();notice.Text="会话已结束。请检查游戏是否仍在开房，或重新创建邀请。";}
+                    if(d.mode==null){previousLog=d.log;live=false;Home();notice.Text="会话已结束，可在使用帮助中查看上次日志。";}
                     else UpdateStats(d);
                 }else if(waiting && refresh!=null)refresh();
                 else if(++ticks%5==0)Network(core.Call("scan"));
@@ -134,6 +153,7 @@ class PortMate:Form{
         network.ForeColor=Art.Hex(ips.Length>0?"087961":"985514");
     }
     void Home(){
+        pulse.Interval=3000;
         Clear();
         var hero=Card(0,0,840,160);hero.Banner=true;
         L(hero,"一起开一局",30,23,390,55,34,"FFFFFF",true);
@@ -155,7 +175,7 @@ class PortMate:Form{
     }
     void Detect(bool all){
         var first=core.Call(all?"reset":"before");Network(first);
-        Heading(all?"选择游戏端口":"现在去游戏里创建房间",all?"请核对游戏进程。UDP 仅支持识别，无法创建邀请。":"已记录当前端口。开房后回到这里，每 3 秒自动检查一次新增端口。");
+        Heading(all?"选择游戏端口":"现在去游戏里创建房间",all?"请核对游戏进程。泰拉瑞亚选 TCP，Mayday 局域网模式选 UDP 7777。":"已记录当前端口。开房后回到这里，每 3 秒自动检查一次新增端口。");
         var card=Card(0,86,840,346);
         var query=new TextBox{Bounds=new Rectangle(115,22,262,32),Font=F(16)};
         L(card,"搜索进程",20,16,92,36,14,"51627C");card.Controls.Add(query);
@@ -168,14 +188,14 @@ class PortMate:Form{
         table.Columns.Add("进程 ID",102);table.Columns.Add("识别线索",224);
         card.Controls.Add(table);
         var empty=L(card,"",30,135,780,88,16,"5C6C86");empty.TextAlign=ContentAlignment.MiddleCenter;empty.BringToFront();
-        var help=L(page,"选择一条属于游戏的 TCP 记录。",2,445,598,49,14,"586985");
+        var help=L(page,"选择一条属于游戏的记录。",2,445,598,49,14,"586985");
         var next=B(page,"确认游戏    →",644,447,196,Confirm,true,48);next.Enabled=false;
         Action selection=()=>{
             selected=table.SelectedItems.Count==0?null:(GamePort)table.SelectedItems[0].Tag;
             next.Enabled=selected!=null && selected.Allowed;
             help.Text=selected==null?"只选确定属于游戏的端口，避免共享其他服务。":
-                selected.Allowed?selected.Name+"   ·   TCP "+selected.Port+"   ·   "+selected.Address:
-                selected.Proto=="UDP"?"这是 UDP 端口，当前版本仅支持 TCP 联机。":"此地址或端口不支持共享。";
+                selected.Allowed?selected.Name+"   ·   "+selected.Proto+" "+selected.Port+"   ·   "+selected.Address:
+                selected.Hint!=""?selected.Hint:"此地址或端口不支持共享。";
         };
         table.SelectedIndexChanged+=(s,e)=>selection();
         GamePort[] rows=first.rows??new GamePort[0];
@@ -211,7 +231,7 @@ class PortMate:Form{
         Heading("确认分享的游戏","只有点击「创建邀请」后，才会开始对外监听。");
         var c=Card(0,85,840,324);
         L(c,game.Name,25,20,777,42,22,"182744",true);
-        L(c,"TCP   /   "+game.Port+"       ·       进程 ID   "+game.PID,26,63,730,33,15,"596D8B");
+        L(c,game.Proto+"   /   "+game.Port+"       ·       进程 ID   "+game.PID,26,63,730,33,15,"596D8B");
         L(c,"房主 IPv6 地址",25,113,740,30,15,"243655",true);
         var box=new ComboBox{Bounds=new Rectangle(28,153,778,38),DropDownStyle=ComboBoxStyle.DropDownList,Font=F(17)};
         c.Controls.Add(box);box.Items.AddRange(ips);if(ips.Length>0)box.SelectedIndex=0;
@@ -221,40 +241,103 @@ class PortMate:Form{
         B(page,"创建邀请",630,445,210,()=>Session(core.Call("host",game,box.Text)),true,48).Enabled=ips.Length>0;
     }
     void Join(){
-        Heading("加入好友","粘贴好友发来的完整邀请。请核对来源，邀请应以 PM1- 开头。");
+        Heading("加入好友","粘贴好友发来的完整邀请。请核对来源，邀请应以 PM2- 开头。");
         var c=Card(0,85,840,328);
         L(c,"房间邀请",24,20,300,40,17,"182744",true);
         var code=new TextBox{Multiline=true,MaxLength=512,Font=F(16),Bounds=new Rectangle(27,80,785,99)};
         c.Controls.Add(code);B(c,"从剪贴板粘贴",633,16,179,()=>code.Text=Clipboard.GetText().Trim());
         L(c,"游戏内连接端口",24,196,246,38,15,"182744",true);
-        var port=new NumericUpDown{Minimum=1024,Maximum=65535,Value=7777,Bounds=new Rectangle(28,240,168,36),Font=F(17)};
+        var port=new NumericUpDown{Minimum=0,Maximum=65535,Value=7777,Bounds=new Rectangle(28,240,168,36),Font=F(17)};
         c.Controls.Add(port);
-        L(c,"泰拉瑞亚可保留 7777。如果端口被占用，换一个空闲端口。",214,232,592,48,14,"596D8B");
-        B(page,"启动本地连接",618,444,222,()=>Session(core.Call("join",null,null,code.Text.Trim(),(int)port.Value)),true,48);
+        L(c,"默认 7777。填 0 自动选择空闲端口，仅适用于能改端口的游戏。",214,232,592,48,14,"596D8B");
+        L(page,"本机地址",0,442,95,46,14,"586985");
+        var bind=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Font=F(16),Bounds=new Rectangle(97,452,175,32)};
+        bind.Items.AddRange(core.Call("scan").bindings);bind.SelectedIndex=0;page.Controls.Add(bind);
+        L(page,"默认回环地址，游戏拒绝时再切换。",283,442,330,46,14,"586985");
+        B(page,"启动并测试连接",618,444,222,()=>Session(core.Call("join",null,bind.Text,code.Text.Trim(),(int)port.Value)),true,48);
         code.Select();
     }
-    void Session(Reply d){
-        Clear();live=true;bool host=d.mode=="host";
-        L(page,host?"房间已创建":"现在回到游戏，通过 IP 加入",0,0,838,55,26,"182744",true);
-        var c=Card(0,80,840,310);
-        L(c,host?"把邀请私发给好友":"游戏内填写以下地址和端口",26,18,783,42,20,"182744",true);
-        var info=new TextBox{Text=d.info,ReadOnly=true,Multiline=true,Bounds=new Rectangle(29,78,780,82),Font=F(host?16:23),BackColor=Color.White};
+    void Session(Reply d,bool preview=false){
+        Clear();live=true;bool host=d.mode=="host";pulse.Interval=800;
+        guard=null;guardPort=0;
+        L(page,host?"房间已创建":"加入好友  /  "+d.protocol,0,0,340,45,24,"182744",true);
+        B(page,"结束会话",703,0,135,()=>{if(ConfirmStop()){
+            previousLog=core.Call("stop").log;live=false;Home();
+        }},false,41);
+        var c=Card(0,57,840,142);
+        L(c,host?"邀请仅私发给好友  ·  "+d.protocol:"在游戏中通过 IP 加入",18,8,460,33,15,"182744",true);
+        var info=new TextBox{Text=d.info,ReadOnly=true,Multiline=true,Bounds=new Rectangle(21,50,588,65),Font=F(host?14:22),BackColor=Color.White};
         c.Controls.Add(info);
-        var copy=B(c,host?"复制邀请":"复制 IP 地址",27,178,196,()=>{Clipboard.SetText(host?d.info:"127.0.0.1");},true);
-        copy.Click+=(s,e)=>copy.Text="已复制";
-        L(c,host?"公网入口  "+d.entry:"启动转发后，游戏发起连接时才会验证邀请并尝试连接房主。",25,236,790,56,14,"586985");
-        stats=L(page,"",0,405,608,91,15,"335784");UpdateStats(d);
-        B(page,"结束会话",650,428,188,()=>{if(ConfirmStop()){core.Call("stop");live=false;Home();}});
+        ActionButton copy=null;
+        copy=B(c,host?"复制邀请":"复制 IP 地址",624,15,195,()=>{
+            Clipboard.SetText(host?d.info:d.info.Split(':')[0]);copy.Text="已复制";
+        },true);
+        if(host){
+            guardPort=int.Parse(d.entry.Split(':').Last());
+            B(c,"临时放行入站",624,76,195,()=>Allow(guardPort));
+        }else{
+            testButton=B(c,"重新测试",624,76,195,()=>UpdateStats(core.Call("probe")));
+        }
+        stats=L(page,"",0,202,839,39,14,"345779",true);
+        var box=Card(0,245,840,260);
+        L(box,"连接日志",16,6,113,41,17,"182744",true);
+        L(box,"只记录阶段、耗时和流量，不含邀请或公网地址",128,7,453,41,13,"586985");
+        logBox=new TextBox{ReadOnly=true,Multiline=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
+            Bounds=new Rectangle(20,56,800,187),Font=F(14),BorderStyle=BorderStyle.None,BackColor=Color.White,ForeColor=Art.Hex("253D64")};
+        box.Controls.Add(logBox);
+        B(box,"复制日志",591,9,108,()=>CopyLog(logBox.Text),false,35);
+        B(box,"保存日志",710,9,108,()=>SaveLog(logBox.Text),false,35);
+        if(!host&&!preview)d=core.Call("probe");
+        UpdateStats(d);
+    }
+    void Allow(int port){
+        if(guard!=null&&!guard.HasExited){MessageBox.Show("本房间已提交临时规则申请，请查看日志。");return;}
+        string description="仅为当前联机核心、本机所选 IPv6 地址和 TCP "+port+" 添加临时入站放行。\n\n仅适用于当前网络配置文件。关房后约 3 秒清理，最长 4 小时。需要在 Windows 管理员提示中确认。\n\n确定继续吗？";
+        if(MessageBox.Show(this,description,"临时放行本房间",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        guard=core.AllowRoom(port);UpdateStats(core.Call("status"));
+    }
+    string GuardStatus(){
+        if(guard==null)return "";
+        string name="PortMate-Room-"+core.Id+"-"+guardPort;
+        if(guard.HasExited)return guard.ExitCode==0?"临时放行守护已退出":"临时放行未完成，请检查系统权限";
+        try{
+            var t=Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
+            dynamic fw=Activator.CreateInstance(t);
+            dynamic rule=fw.Rules.Item(name);
+            if(rule.Enabled && rule.Action==1)return "本房间已添加临时放行";
+        }catch{}
+        return "正在核对临时规则";
+    }
+    void CopyLog(string text){
+        if(String.IsNullOrWhiteSpace(text))return;
+        Clipboard.SetText("PortMate v0.3 Alpha\r\n"+text);
+        MessageBox.Show(this,"日志已复制。请把双方日志一起发来排查。","PortMate");
+    }
+    void SaveLog(string text){
+        using(var dlg=new SaveFileDialog{FileName="PortMate-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",Filter="文本日志|*.txt"}){
+            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.3 Alpha\r\n"+text,Encoding.UTF8);
+        }
     }
     void UpdateStats(Reply d){
-        stats.Text="TLS 1.3    ·    "+d.count+" 条连接    ·    "+d.until+" 到期"+
-            (d.failed>0?"\n连接失败 "+d.failed+" 次，请核对邀请、游戏状态和 IPv6 入站。":"");
+        if(d.mode=="join"){
+            testButton.Enabled=!d.testing;testButton.Text=d.testing?"测试中…":"重新测试";
+            network.Text="●   连通测试不计入游戏连接数";
+        }else{
+            network.Text=guard==null?"●   等待好友测试入站":GuardStatus();
+            if(d.log.Contains("已回送")||d.count>0)network.Text="●   已接收认证连接   "+(guard==null?"":network.Text);
+        }
+        network.ForeColor=Art.Hex("345779");
+        stats.Text=String.Format("{0} 条转发   ·   {1} 次失败   ·   发送 {2:N0} B   ·   接收 {3:N0} B   ·   {4} 到期",d.count,d.failed,d.sent,d.received,d.until);
+        if(logBox.Text!=d.log){
+            logBox.Text=d.log;logBox.SelectionStart=logBox.TextLength;logBox.ScrollToCaret();
+        }
     }
     bool ConfirmStop(){
         return MessageBox.Show(this,"当前连接将断开，确定结束会话吗？","PortMate",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;
     }
     void HelpPage(){
-        MessageBox.Show(this,"房主\n在游戏主菜单选择「开始检测」，再切回游戏开房。选中新增的游戏进程，确认端口，复制邀请私发给好友。\n\n玩家\n选择「加入好友」，粘贴邀请。在游戏里通过 IP 加入，填写 127.0.0.1 和界面显示的本地端口。\n\n连不上？\n双方需要 IPv6 网络，房主需要能接收入站连接。试试交换房主或切换手机热点。请勿关闭防火墙。\n\n仅支持单端口 TCP，不转发 UDP 或局域网广播。房间最长 4 小时。", "PortMate  ·  使用帮助");
+        if(!live&&!String.IsNullOrEmpty(previousLog)&&MessageBox.Show(this,"要保存上次会话的诊断日志吗？点「否」继续查看帮助。","PortMate",MessageBoxButtons.YesNo)==DialogResult.Yes){SaveLog(previousLog);return;}
+        MessageBox.Show(this,"房主\n在游戏主菜单选择「开始检测」，再切回游戏开房。选中新增的游戏进程，确认端口，复制邀请私发给好友。\n\n玩家\n选择「加入好友」，粘贴邀请。测试通过后在游戏中填写界面显示的 IP 和端口。\n\n连不上？\n双方需要 IPv6 网络，房主需要能接收入站连接。试试交换房主或切换手机热点。请勿关闭防火墙。\n\n测试通过后再进游戏。支持单端口 TCP 或实验性 UDP，不转发局域网广播。房间最长 4 小时。", "PortMate  ·  使用帮助");
     }
     [STAThread]
     static void Main(string[] args){
@@ -266,7 +349,7 @@ class PortMate:Form{
                     form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;
                     form.Location=new Point(-15000,-15000);form.Show();
                     var fixture=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
-                    for(int i=0;i<5;i++){
+                    for(int i=0;i<7;i++){
                         if(i==1)form.Detect(false);
                         if(i==2)form.Join();
                         if(i==3){
@@ -278,6 +361,8 @@ class PortMate:Form{
                             if(form.selected==null||!form.selected.Allowed)throw new Exception("Selection failed");
                         }
                         if(i==4)form.Confirm();
+                        if(i==5)form.Session(new Reply{mode="join",info="127.0.0.1:7777",protocol="TCP",until="23:45",log="19:30:01.036  #1 +0ms  连通测试 · 正在连接房主 IPv6 TCP\r\n19:30:01.037  #1 +1ms  TCP 已连接 · 开始 TLS 握手\r\n19:30:16.037  #1 +15001ms  失败 · TLS 握手或证书验证 · 等待超时",failed=1},true);
+                        if(i==6)form.Session(new Reply{mode="host",info="PM2-（仅作界面预览，实际邀请由房主生成）",protocol="UDP",until="23:45",entry="[2001:db8::1]:12345",log="19:30:01.036  房主 · IPv6 TCP 12345 监听中 → 本机 UDP 7777 · 等待好友测试"},true);
                         form.Refresh();
                         using(var bmp=new Bitmap(form.Width,form.Height)){
                             form.DrawToBitmap(bmp,new Rectangle(0,0,form.Width,form.Height));

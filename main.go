@@ -19,6 +19,21 @@ import (
 //go:embed index.html
 var page []byte
 
+func sameMachine(src, local netip.Addr) bool {
+	return src.Unmap().IsLoopback() || src.Unmap() == local.Unmap()
+}
+func localBindings() []string {
+	out := []string{"127.0.0.1"}
+	all, _ := net.InterfaceAddrs()
+	for _, item := range all {
+		p, e := netip.ParsePrefix(item.String())
+		if e == nil && p.Addr().Is4() && p.Addr().IsPrivate() {
+			out = append(out, p.Addr().String())
+		}
+	}
+	return out
+}
+
 func addresses() (out []string) {
 	all, _ := net.InterfaceAddrs()
 	for _, a := range all {
@@ -34,6 +49,7 @@ type app struct {
 	sync.Mutex
 	before         map[string]bool
 	active         *room
+	lastLog        string
 	mode, key      string
 	expires, alive time.Time
 }
@@ -41,6 +57,7 @@ type app struct {
 func (a *app) close() {
 	if a.active != nil {
 		a.active.stop()
+		a.lastLog = a.active.log.text()
 		a.active = nil
 	}
 	a.mode = ""
@@ -77,6 +94,7 @@ func (a *app) run(q request) (map[string]any, error) {
 		res["rows"] = rows
 		res["base"] = a.before != nil
 		res["ips"] = addresses()
+		res["bindings"] = localBindings()
 	case "host", "join":
 		if a.active != nil {
 			return fail("请先结束当前会话")
@@ -91,23 +109,40 @@ func (a *app) run(q request) (map[string]any, error) {
 			if err != nil || !global(ip) {
 				return fail("请选择本机公网 IPv6")
 			}
-			a.active, e = host(ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok })
+			a.active, e = hostGame(ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok }, p.Proto == "UDP")
 			a.key = q.Key
 		} else {
 			t, err := parse(strings.TrimSpace(q.Invite), false)
 			if err != nil {
 				return fail(err.Error())
 			}
-			if q.Port < 1024 || q.Port > 65535 {
+			if q.Port != 0 && (q.Port < 1024 || q.Port > 65535) {
 				return fail("本地端口范围为 1024 到 65535")
 			}
-			a.active, e = join(t, fmt.Sprintf("127.0.0.1:%d", q.Port))
+			if q.IP == "" {
+				q.IP = "127.0.0.1"
+			}
+			found := false
+			for _, v := range localBindings() {
+				if v == q.IP {
+					found = true
+				}
+			}
+			if !found {
+				return fail("本机 IPv4 地址不可用，请重新选择")
+			}
+			a.active, e = join(t, fmt.Sprintf("%s:%d", q.IP, q.Port))
 		}
 		if e != nil {
 			return fail("监听失败，请检查地址或端口占用 · " + e.Error())
 		}
 		a.mode = q.Op
 		a.expires = time.Now().Add(4 * time.Hour)
+	case "probe":
+		if a.active == nil || a.mode != "join" {
+			return fail("请先加入好友")
+		}
+		a.active.probe()
 	case "stop":
 		a.close()
 	case "status":
@@ -117,7 +152,13 @@ func (a *app) run(q request) (map[string]any, error) {
 	default:
 		return fail("未知操作")
 	}
+	res["log"] = a.lastLog
 	if m := a.active; m != nil {
+		res["log"] = m.log.text()
+		res["protocol"] = m.protocol
+		res["testing"] = m.probing.Load()
+		res["sent"] = m.sent.Load()
+		res["received"] = m.received.Load()
 		res["mode"] = a.mode
 		res["info"] = m.info
 		res["count"] = m.count.Load()
@@ -209,6 +250,11 @@ func (a *app) monitor() {
 		if a.active != nil {
 			_, ok := lookupIfHosting(a.key)
 			if !ok || time.Now().After(a.expires) {
+				if !ok {
+					a.active.log.add("游戏端口已关闭、进程已变更或无法读取")
+				} else {
+					a.active.log.add("会话已到期")
+				}
 				a.close()
 			}
 		}

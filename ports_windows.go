@@ -39,6 +39,14 @@ func process(pid int) (string, uint64) {
 func (p *endpoint) classify() {
 	name := strings.ToLower(p.Name)
 	switch {
+	case p.Proto == "UDP" && (strings.HasPrefix(name, "terraria") || strings.HasPrefix(name, "tmodloader")):
+		p.Hint = "泰拉瑞亚请选 TCP"
+		return
+	case name == "maydayairways.exe" && p.Proto == "UDP" && p.Port == 7777:
+		p.Hint = "Mayday · LAN"
+	case name == "maydayairways.exe":
+		p.Hint = "请选 UDP 7777"
+		return
 	case p.Proto == "TCP" && p.Port == 7777 && (strings.HasPrefix(name, "terraria") || strings.HasPrefix(name, "tmodloader")):
 		p.Hint = "泰拉瑞亚"
 	case p.Proto == "TCP" && p.Port == 25565 && strings.HasPrefix(name, "java"):
@@ -48,11 +56,11 @@ func (p *endpoint) classify() {
 	case p.Proto == "UDP" && p.Port == 8211 && strings.HasPrefix(name, "palserver"):
 		p.Hint = "幻兽帕鲁"
 	}
-	if p.Proto != "TCP" || (p.Address != "0.0.0.0" && p.Address != "127.0.0.1") || p.Port < 1024 {
+	if (p.Address != "0.0.0.0" && p.Address != "127.0.0.1") || p.Port < 1024 {
 		return
 	}
 	switch p.Port {
-	case 1433, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 9229, 25575, 27017:
+	case 1433, 1900, 3306, 3389, 5353, 5355, 5432, 5900, 5985, 5986, 6379, 9229, 25575, 27017:
 		return
 	}
 	switch name {
@@ -111,6 +119,9 @@ func diff(list []endpoint, before map[string]bool) {
 	}
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
+		if a.Allowed != b.Allowed {
+			return a.Allowed
+		}
 		if a.New != b.New {
 			return a.New
 		}

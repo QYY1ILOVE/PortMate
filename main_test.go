@@ -56,7 +56,7 @@ func TestDetect(t *testing.T) {
 	diff(rows, base)
 	found := map[string]bool{}
 	for _, p := range rows {
-		if p.PID == cmd.Process.Pid && p.New && strings.Contains(line, fmt.Sprintf("%s:%d", p.Address, p.Port)) && p.Allowed == (p.Proto == "TCP") {
+		if p.PID == cmd.Process.Pid && p.New && strings.Contains(line, fmt.Sprintf("%s:%d", p.Address, p.Port)) && p.Allowed {
 			found[p.Proto] = true
 		}
 	}
