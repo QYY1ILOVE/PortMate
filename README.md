@@ -1,5 +1,16 @@
 # PortMate · 游戏联机助手
 
+## [下载 PortMate.exe（Windows 64 位，免安装）](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.2.0-alpha/PortMate.exe)
+
+[备用 ZIP 包（含快速上手说明）](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.2.0-alpha/PortMate-v0.2-Windows-x64.zip) · [版本说明与文件校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.2.0-alpha)
+
+双方都下载同一个 EXE，双击打开即可。无需下载源码或安装 Go。程序未签名，请核对下载来源。
+
+- **房主**在游戏主菜单点「开始检测」，回游戏开房，选中游戏进程并创建邀请，私发给好友。
+- **好友**点「加入好友」，粘贴邀请并启动本地连接。在游戏里通过 IP 加入，填 `127.0.0.1` 和窗口显示的端口。
+
+联机需要双方有 IPv6，且房主能接收入站连接。当前仅支持单端口 TCP 游戏，UDP 只能检测。
+
 Windows x64 桌面版 0.2 Alpha。通过开房前后的端口变化找出游戏服务，再把选定的单个 TCP 服务通过 IPv6 分享给朋友。无账号、无中继、无虚拟网卡。
 
 ![PortMate 桌面首页](desktop/home.png)
