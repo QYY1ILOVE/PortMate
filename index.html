@@ -17,7 +17,7 @@ td button{padding:4px 12px;font-size:13px}td:first-child{font-weight:bold}b{colo
 #empty{padding:30px;text-align:center;color:#63738b}footer{font-size:13px;margin:18px 0 32px}#target,#entry{overflow-wrap:anywhere}#stop{color:#ac3232}
 @media(max-width:650px){article{padding:14px}header small{display:none}.auto{margin-left:0}}
 </style>
-<header><strong><i>⇄</i> PortMate</strong><small>游戏联机助手　0.4 α</small><span class="auto" id="status">本机模式</span><button id="quit">退出程序</button></header>
+<header><strong><i>⇄</i> PortMate</strong><small>游戏联机助手　0.4.1 α</small><span class="auto" id="status">本机模式</span><button id="quit">退出程序</button></header>
 <main>
 <nav><button id="make" class="on">发现端口 · 开房</button><button id="enter">加入好友</button></nav>
 <div role="alert" id="msg"></div>
@@ -55,7 +55,7 @@ td button{padding:4px 12px;font-size:13px}td:first-child{font-weight:bold}b{colo
 </main>
 <script>
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
-let rows=[],ips=[],base=false,only=false,selected,active=false;
+let rows=[],ips=[],ipLabels=[],base=false,only=false,selected,active=false;
 async function api(op,data={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-PortMate':secret,'Content-Type':'application/json'},body:JSON.stringify({op,...data})});
  if(!r.ok)throw Error(await r.text());return r.json()
@@ -68,7 +68,7 @@ function show(name){
 function click(id,fn){$(id).onclick=async()=>{$('msg').textContent='';try{await fn()}catch(e){$('msg').textContent=e.message}}}
 function choose(p){
  selected=p;show('confirm');$('target').textContent=p.Name+'  ·  PID '+p.PID+'  →  127.0.0.1:'+p.Port+' / '+p.Proto;
- $('ip').replaceChildren(...ips.map(ip=>new Option(ip,ip)));
+ $('ip').replaceChildren(...ips.map((ip,i)=>new Option(ipLabels[i]||ip,ip)));
  $('host').disabled=!ips.length;
  $('hint').textContent=ips.length?'检测到地址不代表外网能连入。请在好友加入时验证。':'未找到全球单播 IPv6。可尝试手机热点，返回刷新后重试。'
 }
@@ -87,7 +87,7 @@ function render(){
  $('empty').textContent=only?'暂无匹配的新增端口。请开房后刷新，或查看全部端口。':'没有匹配的端口。请确认游戏已开房，或清除筛选条件。'
 }
 async function scan(op='scan'){
- let d=await api(op);rows=d.rows||[];ips=d.ips||[];base=d.base;
+ let d=await api(op);rows=d.rows||[];ips=d.ips||[];ipLabels=d.ipLabels||[];base=d.base;
  if(op==='before'||op==='reset')only=false;
  $('after').disabled=!base;$('after').className=base?'primary':'';$('before').className=base?'':'primary';
  $('guide').textContent=base?'已记录基线。现在去游戏里开房，再点击「检测新增端口」。查看全部会清除基线。':'先停在游戏主菜单，记录端口。回到游戏创建房间，再对比新增项。已开房也可以直接查看全部。';

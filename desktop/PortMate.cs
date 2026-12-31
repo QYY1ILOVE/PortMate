@@ -23,7 +23,7 @@ class Reply{
     public double upRate,downRate,hourly;
     public int alert;
     public GamePort[] rows;
-    public string[] ips,bindings;
+    public string[] ips,ipLabels,bindings;
 }
 class Engine : IDisposable {
     Process core;
@@ -144,7 +144,7 @@ class PortMate:Form{
         network.TextAlign=ContentAlignment.MiddleRight;
         B(this,"防火墙",223,20,94,()=>ChoosePolicy(true),false,40);
         B(this,"使用帮助",766,20,106,HelpPage,false,40);
-        L(this,"PortMate   /   0.4  Alpha      ·      Windows",32,595,355,28,12,"687895");
+        L(this,"PortMate   /   0.4.1  Alpha      ·      Windows",32,595,355,28,12,"687895");
         var footer=L(this,"不使用中继    ·    按需临时放行",477,595,395,28,12,"687895");
         footer.TextAlign=ContentAlignment.MiddleRight;
         FormClosed+=(s,e)=>{EndApproval();if(guard!=null)guard.Dispose();};
@@ -287,20 +287,21 @@ class PortMate:Form{
     }
     void Confirm(){
         var game=selected;if(game==null)return;
-        Network(core.Call("scan"));
+        var scan=core.Call("scan");Network(scan);
+        var choices=ips;
         Heading("确认分享的游戏","只有点击「创建邀请」后，才会开始对外监听。");
         var c=Card(0,85,840,324);
         L(c,game.Name,25,20,777,42,22,"182744",true);
         L(c,game.Proto+"   /   "+game.Port+"       ·       进程 ID   "+game.PID,26,63,730,33,15,"596D8B");
-        L(c,"房主 IPv6 地址",25,113,740,30,15,"243655",true);
+        L(c,"房主 IPv6 地址   ·   同一网卡优先选普通地址",25,113,740,30,15,"243655",true);
         var box=new ComboBox{Bounds=new Rectangle(28,153,778,38),DropDownStyle=ComboBoxStyle.DropDownList,Font=F(17)};
-        c.Controls.Add(box);box.Items.AddRange(ips);if(ips.Length>0)box.SelectedIndex=0;
+        c.Controls.Add(box);box.Items.AddRange(scan.ipLabels??choices);if(choices.Length>0)box.SelectedIndex=0;
         L(c,ips.Length==0?"未找到全球单播 IPv6 地址。可尝试连接手机热点，再点击「检查网络」。":"请核对游戏进程。只向可信好友发送邀请，任何持有邀请的人都可以连接该服务。",25,202,785,59,15,"965515");
         L(c,"默认 TLS 1.3 加密   ·   请保持防火墙开启",25,267,430,34,14,"586985");
         var plain=new CheckBox{BackColor=Color.White,Text="明文兼容（仅本次，有泄露风险）",Font=F(14,true),ForeColor=Art.Hex("A24412"),Bounds=new Rectangle(506,264,310,40)};
         c.Controls.Add(plain);
         B(page,"检查网络",0,445,145,()=>{selected=game;Confirm();});
-        B(page,"创建邀请",630,445,210,()=>StartHost(game,box.Text,plain.Checked),true,48).Enabled=ips.Length>0;
+        B(page,"创建邀请",630,445,210,()=>StartHost(game,choices[box.SelectedIndex],plain.Checked),true,48).Enabled=ips.Length>0;
     }
     void Join(){
         Heading("加入好友","粘贴好友发来的完整邀请。PM4- 为加密邀请，PX4- 为明文邀请。");
@@ -392,12 +393,12 @@ class PortMate:Form{
     }
     void CopyLog(string text){
         if(String.IsNullOrWhiteSpace(text))return;
-        Clipboard.SetText("PortMate v0.4 Alpha\r\n"+text);
+        Clipboard.SetText("PortMate v0.4.1 Alpha\r\n"+text);
         MessageBox.Show(this,"日志已复制。请把双方日志一起发来排查。","PortMate");
     }
     void SaveLog(string text){
         using(var dlg=new SaveFileDialog{FileName="PortMate-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",Filter="文本日志|*.txt"}){
-            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4 Alpha\r\n"+text,Encoding.UTF8);
+            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.1 Alpha\r\n"+text,Encoding.UTF8);
         }
     }
     static string SizeText(double bytes){

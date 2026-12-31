@@ -34,17 +34,6 @@ func localBindings() []string {
 	return out
 }
 
-func addresses() (out []string) {
-	all, _ := net.InterfaceAddrs()
-	for _, a := range all {
-		p, e := netip.ParsePrefix(a.String())
-		if e == nil && global(p.Addr()) {
-			out = append(out, p.Addr().String())
-		}
-	}
-	return
-}
-
 type app struct {
 	sync.Mutex
 	before         map[string]bool
@@ -94,7 +83,7 @@ func (a *app) run(q request) (map[string]any, error) {
 		diff(rows, a.before)
 		res["rows"] = rows
 		res["base"] = a.before != nil
-		res["ips"] = addresses()
+		res["ips"], res["ipLabels"] = addresses()
 		res["bindings"] = localBindings()
 	case "host", "join":
 		if a.active != nil {
