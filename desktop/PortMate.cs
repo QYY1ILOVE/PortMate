@@ -157,7 +157,7 @@ class PortMate:Form{
         network.TextAlign=ContentAlignment.MiddleRight;
         B(this,"防火墙",223,20,94,()=>ChoosePolicy(true),false,40);
         B(this,"使用帮助",766,20,106,HelpPage,false,40);
-        L(this,"PortMate   /   0.4.4  Alpha      ·      Windows",32,595,355,28,12,"687895");
+        L(this,"PortMate   /   0.4.5  Alpha      ·      Windows",32,595,355,28,12,"687895");
         routeLabel=L(this,"",304,595,568,28,12,"687895");
         routeLabel.TextAlign=ContentAlignment.MiddleRight;
         FormClosed+=(s,e)=>{EndApproval();if(guard!=null)guard.Dispose();};
@@ -463,12 +463,12 @@ class PortMate:Form{
     }
     void CopyLog(string text){
         if(String.IsNullOrWhiteSpace(text))return;
-        Clipboard.SetText("PortMate v0.4.4 Alpha\r\n"+text);
+        Clipboard.SetText("PortMate v0.4.5 Alpha\r\n"+text);
         MessageBox.Show(this,"日志已复制。请把双方日志一起发来排查。","PortMate");
     }
     void SaveLog(string text){
         using(var dlg=new SaveFileDialog{FileName="PortMate-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",Filter="文本日志|*.txt"}){
-            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.4 Alpha\r\n"+text,Encoding.UTF8);
+            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.5 Alpha\r\n"+text,Encoding.UTF8);
         }
     }
     static string SizeText(double bytes){
