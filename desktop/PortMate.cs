@@ -15,7 +15,8 @@ class GamePort{
 class Reply{
     public string mode,info,until,entry,error;
     public int count,failed;
-    public string log,protocol;
+    public string log,protocol,hostHint,outbound,reach;
+    public bool checking;
     public ulong sent,received;
     public bool testing,plain;
     public long seconds;
@@ -140,11 +141,12 @@ class PortMate:Form{
         var logo=new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(33,23,36,36)};
         Controls.Add(logo);Controls.Add(page);
         L(this,"PortMate",78,16,142,46,25,"182744",true);
-        network=L(this,"正在检查网络",320,22,431,36,14,"416182");
+        B(this,"网络检测",326,20,102,ShowNetwork,false,40);
+        network=L(this,"正在检查网络",434,22,322,36,13,"416182");
         network.TextAlign=ContentAlignment.MiddleRight;
         B(this,"防火墙",223,20,94,()=>ChoosePolicy(true),false,40);
         B(this,"使用帮助",766,20,106,HelpPage,false,40);
-        L(this,"PortMate   /   0.4.1  Alpha      ·      Windows",32,595,355,28,12,"687895");
+        L(this,"PortMate   /   0.4.2  Alpha      ·      Windows",32,595,355,28,12,"687895");
         var footer=L(this,"不使用中继    ·    按需临时放行",477,595,395,28,12,"687895");
         footer.TextAlign=ContentAlignment.MiddleRight;
         FormClosed+=(s,e)=>{EndApproval();if(guard!=null)guard.Dispose();};
@@ -163,8 +165,31 @@ class PortMate:Form{
     }
     void Network(Reply d){
         ips=d.ips??new string[0];
-        network.Text=ips.Length>0?"●   已检测到 IPv6   ·   入站待验证":"●   未检测到公网 IPv6   ·   可检测端口";
-        network.ForeColor=Art.Hex(ips.Length>0?"087961":"985514");
+        network.Text="●   "+d.hostHint;
+        network.ForeColor=Art.Hex(ips.Length>0?"087961":"416182");
+    }
+    void ShowNetwork(){
+        var scan=core.Call("scan");
+        using(var dlg=new Form{Text="PortMate · 网络检测",ClientSize=new Size(560,374),BackColor=bg,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None})
+        using(var poll=new Timer{Interval=350}){
+            L(dlg,"房主  /  "+scan.hostHint,22,14,516,36,18,"182744",true);
+            L(dlg,"开房需要可用的 IPv6 地址。好友通过邀请验证后，才能确认入站。",22,50,518,42,14,"415374");
+            L(dlg,"客机  /  无需自己的公网 IPv6 地址",22,103,518,36,18,"182744",true);
+            L(dlg,"只要能访问房主就可以加入。有邀请时，直接点「启动并测试连接」最准确。",22,139,514,48,14,"415374");
+            var result=L(dlg,"",22,191,516,52,15,"2358E9",true);
+            L(dlg,"可选检测仅尝试通过 IPv6 与 Microsoft、Cloudflare 建立 TLS 连接。检测站会看到出口 IP，不发送邀请。切换网络后请重测。",22,245,518,55,13,"586985");
+            ActionButton check=null;
+            Action<Reply> render=d=>{
+                check.Enabled=!d.checking;
+                result.Text=d.checking?"正在验证 IPv6 出站，约需 6 秒…":String.IsNullOrEmpty(d.outbound)?"出站尚未检测":d.outbound;
+                poll.Enabled=d.checking;
+            };
+            check=B(dlg,"测试 IPv6 出站",22,310,190,()=>render(core.Call("ipv6check")),true);
+            B(dlg,"关闭",414,310,121,()=>dlg.Close());
+            poll.Tick+=(s,e)=>{poll.Stop();Safe(()=>render(core.Call("status")));};
+            render(scan);
+            dlg.ShowDialog(this);
+        }
     }
     void Home(){
         pulse.Interval=3000;
@@ -180,7 +205,7 @@ class PortMate:Form{
         B(a,"开始检测    →",24,153,362,()=>Detect(false),true,48);
         L(b,"02    /    我是玩家",24,16,345,30,14,"087961",true);
         L(b,"加入好友",24,53,360,39,24,"182744",true);
-        L(b,"粘贴好友私发的邀请，获取游戏连接地址。",24,98,375,30,15,"566781");
+        L(b,"无需公网 IPv6，粘贴邀请即可测试。",24,98,375,30,15,"566781");
         B(b,"粘贴邀请    →",24,153,362,Join,false,48);
         var tool=Card(0,425,840,76);
         notice=L(tool,"已经在游戏里开好房间？可以直接查看正在使用的端口。",22,14,630,46,14,"415374");
@@ -296,7 +321,7 @@ class PortMate:Form{
         L(c,"房主 IPv6 地址   ·   同一网卡优先选普通地址",25,113,740,30,15,"243655",true);
         var box=new ComboBox{Bounds=new Rectangle(28,153,778,38),DropDownStyle=ComboBoxStyle.DropDownList,Font=F(17)};
         c.Controls.Add(box);box.Items.AddRange(scan.ipLabels??choices);if(choices.Length>0)box.SelectedIndex=0;
-        L(c,ips.Length==0?"未找到全球单播 IPv6 地址。可尝试连接手机热点，再点击「检查网络」。":"请核对游戏进程。只向可信好友发送邀请，任何持有邀请的人都可以连接该服务。",25,202,785,59,15,"965515");
+        L(c,ips.Length==0?"暂无可用的开房地址。仍可返回首页加入好友，或换网络后重新检查。":"请核对游戏进程。只向可信好友发送邀请，任何持有邀请的人都可以连接该服务。",25,202,785,59,15,"965515");
         L(c,"默认 TLS 1.3 加密   ·   请保持防火墙开启",25,267,430,34,14,"586985");
         var plain=new CheckBox{BackColor=Color.White,Text="明文兼容（仅本次，有泄露风险）",Font=F(14,true),ForeColor=Art.Hex("A24412"),Bounds=new Rectangle(506,264,310,40)};
         c.Controls.Add(plain);
@@ -304,7 +329,7 @@ class PortMate:Form{
         B(page,"创建邀请",630,445,210,()=>StartHost(game,choices[box.SelectedIndex],plain.Checked),true,48).Enabled=ips.Length>0;
     }
     void Join(){
-        Heading("加入好友","粘贴好友发来的完整邀请。PM4- 为加密邀请，PX4- 为明文邀请。");
+        Heading("加入好友","客机无需公网 IPv6，直接用邀请测试。PM4- 加密，PX4- 明文。");
         var c=Card(0,85,840,328);
         L(c,"房间邀请",24,20,300,40,17,"182744",true);
         var code=new TextBox{Multiline=true,MaxLength=512,Font=F(16),Bounds=new Rectangle(27,80,785,99)};
@@ -393,12 +418,12 @@ class PortMate:Form{
     }
     void CopyLog(string text){
         if(String.IsNullOrWhiteSpace(text))return;
-        Clipboard.SetText("PortMate v0.4.1 Alpha\r\n"+text);
+        Clipboard.SetText("PortMate v0.4.2 Alpha\r\n"+text);
         MessageBox.Show(this,"日志已复制。请把双方日志一起发来排查。","PortMate");
     }
     void SaveLog(string text){
         using(var dlg=new SaveFileDialog{FileName="PortMate-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",Filter="文本日志|*.txt"}){
-            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.1 Alpha\r\n"+text,Encoding.UTF8);
+            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.2 Alpha\r\n"+text,Encoding.UTF8);
         }
     }
     static string SizeText(double bytes){
@@ -410,10 +435,10 @@ class PortMate:Form{
     void UpdateStats(Reply d){
         if(d.mode=="join"){
             testButton.Enabled=!d.testing;testButton.Text=d.testing?"测试中…":"重新测试";
-            network.Text="●   连通测试不计入游戏连接数";
+            network.Text="●   "+d.reach;
         }else{
-            network.Text=gate==null?"●   等待好友测试入站":GuardStatus();
-            if(d.log.Contains("已回送")||d.count>0)network.Text="●   已接收认证连接   "+(gate==null?"":network.Text);
+            network.Text="●   "+d.reach;
+            if(gate!=null)network.Text+=" · "+GuardStatus();
         }
         network.ForeColor=Art.Hex("345779");
         duration.Text=(d.plain?"⚠ 明文 · 未加密":"TLS 1.3 加密")+"     "+TimeSpan.FromSeconds(d.seconds).ToString(@"hh\:mm\:ss");
@@ -434,7 +459,7 @@ class PortMate:Form{
     }
     void HelpPage(){
         if(!live&&!String.IsNullOrEmpty(previousLog)&&MessageBox.Show(this,"要保存上次会话的诊断日志吗？点「否」继续查看帮助。","PortMate",MessageBoxButtons.YesNo)==DialogResult.Yes){SaveLog(previousLog);return;}
-        MessageBox.Show(this,"房主\n在游戏主菜单选择「开始检测」，再切回游戏开房。选中新增的游戏进程，确认端口，复制邀请私发给好友。\n\n玩家\n选择「加入好友」，粘贴邀请。测试通过后在游戏中填写界面显示的 IP 和端口。\n\n连不上？\n双方需要 IPv6 网络，房主需要能接收入站连接。试试交换房主或切换手机热点。请勿关闭防火墙。\n\n点顶部「防火墙」调整下次建房偏好。明文模式下游戏和聊天可能被读取，请勿使用敏感密码。流量提醒只在本场生效。\n\n测试通过后再进游戏。支持单端口 TCP 或实验性 UDP，不转发局域网广播。房间最长 4 小时。", "PortMate  ·  使用帮助");
+        MessageBox.Show(this,"房主\n在游戏主菜单选择「开始检测」，再切回游戏开房。选中新增的游戏进程，确认端口，复制邀请私发给好友。\n\n玩家\n选择「加入好友」，粘贴邀请。测试通过后在游戏中填写界面显示的 IP 和端口。\n\n连不上？\n客机无需自己的公网 IPv6，能访问房主的 IPv6 即可。房主需要接收入站连接。试试交换房主或切换手机热点。请勿关闭防火墙。\n\n点顶部「防火墙」调整下次建房偏好。明文模式下游戏和聊天可能被读取，请勿使用敏感密码。流量提醒只在本场生效。\n\n测试通过后再进游戏。支持单端口 TCP 或实验性 UDP，不转发局域网广播。房间最长 4 小时。", "PortMate  ·  使用帮助");
     }
     [STAThread]
     static void Main(string[] args){
@@ -458,8 +483,8 @@ class PortMate:Form{
                             if(form.selected==null||!form.selected.Allowed)throw new Exception("Selection failed");
                         }
                         if(i==4)form.Confirm();
-                        if(i==5)form.Session(new Reply{mode="join",info="127.0.0.1:7777",seconds=15,tx=1522,hourly=365280,protocol="TCP",until="23:45",log="19:30:01.036  #1 +0ms  连通测试 · 正在连接房主 IPv6 TCP\r\n19:30:01.037  #1 +1ms  TCP 已连接 · 开始 TLS 握手\r\n19:30:16.037  #1 +15001ms  TLS 握手阶段 · 写入 1522 B / 读到 0 B\r\n19:30:16.037  #1 +15001ms  失败 · TLS 握手或证书验证 · 等待超时",failed=1},true);
-                        if(i==6)form.Session(new Reply{mode="host",plain=true,seconds=335,tx=15055,rx=348621,hourly=3900000,upRate=45,downRate=1040,info="PX4-（仅作界面预览，实际邀请由房主生成）",protocol="UDP",until="23:45",entry="[2001:db8::1]:12345",log="19:30:01.036  房主 · IPv6 TCP 12345 监听中 → 本机 UDP 7777 · 等待好友测试"},true);
+                        if(i==5)form.Session(new Reply{mode="join",reach="房主 TCP 已连通 · 握手失败",info="127.0.0.1:7777",seconds=15,tx=1522,hourly=365280,protocol="TCP",until="23:45",log="19:30:01.036  #1 +0ms  连通测试 · 正在连接房主 IPv6 TCP\r\n19:30:01.037  #1 +1ms  TCP 已连接 · 开始 TLS 握手\r\n19:30:16.037  #1 +15001ms  TLS 握手阶段 · 写入 1522 B / 读到 0 B\r\n19:30:16.037  #1 +15001ms  失败 · TLS 握手或证书验证 · 等待超时",failed=1},true);
+                        if(i==6)form.Session(new Reply{mode="host",reach="等待好友验证入站",plain=true,seconds=335,tx=15055,rx=348621,hourly=3900000,upRate=45,downRate=1040,info="PX4-（仅作界面预览，实际邀请由房主生成）",protocol="UDP",until="23:45",entry="[2001:db8::1]:12345",log="19:30:01.036  房主 · IPv6 TCP 12345 监听中 → 本机 UDP 7777 · 等待好友测试"},true);
                         form.Refresh();
                         using(var bmp=new Bitmap(form.Width,form.Height)){
                             form.DrawToBitmap(bmp,new Rectangle(0,0,form.Width,form.Height));

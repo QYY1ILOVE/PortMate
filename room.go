@@ -61,19 +61,20 @@ func parse(s string, test bool) (t ticket, err error) {
 func global(a netip.Addr) bool { return a.Is6() && a.Zone() == "" && a.As16()[0]&0xe0 == 0x20 }
 
 type room struct {
-	usage               traffic
-	plain               bool
-	ln                  net.Listener
-	udp                 *net.UDPConn
-	info, protocol      string
-	remote              *ticket
-	log                 journal
-	seq, sent, received atomic.Uint64
-	count, failed       atomic.Int32
-	probing             atomic.Bool
-	mu                  sync.Mutex
-	closed              bool
-	sockets             map[net.Conn]bool
+	usage                  traffic
+	plain                  bool
+	ln                     net.Listener
+	udp                    *net.UDPConn
+	info, protocol         string
+	remote                 *ticket
+	log                    journal
+	seq, sent, received    atomic.Uint64
+	count, failed          atomic.Int32
+	probing, authenticated atomic.Bool
+	stage                  atomic.Int32
+	mu                     sync.Mutex
+	closed                 bool
+	sockets                map[net.Conn]bool
 }
 
 func newRoom(udp bool) *room {
@@ -263,6 +264,7 @@ func openRoom(ip netip.Addr, target string, owned func() bool, udp, plain bool) 
 			wire.Write([]byte{3})
 			return a.failure("游戏端口归属已改变", nil)
 		}
+		r.authenticated.Store(true)
 		a.log("邀请与本机端口归属验证通过")
 		if op[0] == 1 {
 			if _, err := wire.Write([]byte{1}); err != nil {
@@ -302,6 +304,9 @@ func (r *room) connect(game net.Conn) error {
 		return a.failure("会话已结束或连接数已满", nil)
 	}
 	defer r.release(peer)
+	if probe {
+		r.stage.Store(probeHandshake)
+	}
 	a.log("TCP 已连接 · " + linkHint(peer.LocalAddr().(*net.TCPAddr).AddrPort().Addr()))
 	peer.SetDeadline(time.Now().Add(15 * time.Second))
 	raw := &handshakeConn{Conn: peer, usage: &r.usage}
@@ -317,6 +322,9 @@ func (r *room) connect(game net.Conn) error {
 			return a.failure("交换明文挑战", err)
 		}
 		wire = stream
+		if probe {
+			r.stage.Store(probeInvite)
+		}
 		if _, err = wire.Write([]byte{op}); err != nil {
 			return a.failure("明文邀请验证", err)
 		}
@@ -337,6 +345,9 @@ func (r *room) connect(game net.Conn) error {
 		a.handshakeStats(raw)
 		if e != nil {
 			return a.failure("TLS 握手或证书验证", e)
+		}
+		if probe {
+			r.stage.Store(probeInvite)
 		}
 		a.log("TLS 1.3 与房主指纹验证通过 · 发送邀请凭证")
 		peer.SetDeadline(time.Now().Add(10 * time.Second))
@@ -361,6 +372,7 @@ func (r *room) connect(game net.Conn) error {
 		return a.failure("不兼容的响应", nil)
 	}
 	if probe {
+		r.stage.Store(probeData)
 		return a.checkBlocks(wire, false)
 	}
 	a.pipe(game, wire)
@@ -370,10 +382,13 @@ func (r *room) probe() {
 	if r.remote == nil || !r.probing.CompareAndSwap(false, true) {
 		return
 	}
+	r.stage.Store(probeDial)
 	go func() {
 		defer r.probing.Store(false)
 		if r.connect(nil) != nil {
 			r.failed.Add(1)
+		} else {
+			r.stage.Store(probePassed)
 		}
 	}()
 }

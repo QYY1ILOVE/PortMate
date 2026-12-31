@@ -36,6 +36,7 @@ func localBindings() []string {
 
 type app struct {
 	sync.Mutex
+	outbound       outboundCheck
 	before         map[string]bool
 	active         *room
 	lastLog        string
@@ -66,6 +67,8 @@ func (a *app) run(q request) (map[string]any, error) {
 	res := map[string]any{}
 	fail := func(msg string) (map[string]any, error) { return nil, fmt.Errorf("%s", msg) }
 	switch q.Op {
+	case "ipv6check":
+		a.startCheck()
 	case "scan", "before", "reset":
 		rows, e := snapshot()
 		if e != nil {
@@ -83,7 +86,9 @@ func (a *app) run(q request) (map[string]any, error) {
 		diff(rows, a.before)
 		res["rows"] = rows
 		res["base"] = a.before != nil
-		res["ips"], res["ipLabels"] = addresses()
+		ips, labels := addresses()
+		res["ips"], res["ipLabels"] = ips, labels
+		res["hostHint"] = hostHint(len(ips) > 0)
 		res["bindings"] = localBindings()
 	case "host", "join":
 		if a.active != nil {
@@ -150,6 +155,8 @@ func (a *app) run(q request) (map[string]any, error) {
 	default:
 		return fail("未知操作")
 	}
+	res["checking"] = a.outbound.running
+	res["outbound"] = a.outbound.result
 	res["log"] = a.lastLog
 	if m := a.active; m != nil {
 		m.usage.sample(time.Now(), res)
@@ -157,6 +164,7 @@ func (a *app) run(q request) (map[string]any, error) {
 		res["log"] = m.log.text()
 		res["protocol"] = m.protocol
 		res["testing"] = m.probing.Load()
+		res["reach"] = m.reachability()
 		res["sent"] = m.sent.Load()
 		res["received"] = m.received.Load()
 		res["mode"] = a.mode
