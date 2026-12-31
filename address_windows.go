@@ -44,9 +44,12 @@ func describeAddress(ip, name string, row *unicastRow) hostAddress {
 }
 
 func addresses() (ips, labels []string) {
+	return adapter{}.addresses()
+}
+func (r adapter) addresses() (ips, labels []string) {
 	interfaces, _ := net.Interfaces()
 	for _, nic := range interfaces {
-		if nic.Flags&net.FlagUp == 0 {
+		if nic.Flags&net.FlagUp == 0 || (r.Index != 0 && (r.Index != nic.Index || r.Name != nic.Name)) {
 			continue
 		}
 		var group []hostAddress

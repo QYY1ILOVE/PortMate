@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -56,7 +57,7 @@ func (a *app) close() {
 
 type request struct {
 	Op, Key, IP, Invite string
-	Port, Limit         int
+	Port, Limit, Route  int
 	Plain               bool
 }
 
@@ -67,9 +68,33 @@ func (a *app) run(q request) (map[string]any, error) {
 	res := map[string]any{}
 	fail := func(msg string) (map[string]any, error) { return nil, fmt.Errorf("%s", msg) }
 	switch q.Op {
-	case "network":
+	case "select", "network":
+		choices := adapters()
+		if q.Op == "select" {
+			if a.active != nil || a.outbound.running {
+				return fail("请先结束会话或等待检测完成")
+			}
+			i := slices.IndexFunc(choices, func(n adapter) bool { return n.Index == q.Route })
+			if i < 0 {
+				return fail(errAdapter.Error())
+			}
+			next := choices[i]
+			if q.Route == 0 {
+				next = adapter{}
+			}
+			if a.outbound.route != next {
+				a.outbound = outboundCheck{route: next}
+			}
+		}
+		if !a.outbound.route.valid() {
+			choices = append(choices, adapter{a.outbound.route.Index, "所选网卡已断开"})
+		}
+		res["adapters"] = choices
 		a.outbound.refresh()
 	case "ipv6check":
+		if !a.outbound.route.valid() {
+			return fail(errAdapter.Error())
+		}
 		a.outbound.refresh()
 		a.startCheck()
 	case "scan", "before", "reset":
@@ -89,7 +114,8 @@ func (a *app) run(q request) (map[string]any, error) {
 		diff(rows, a.before)
 		res["rows"] = rows
 		res["base"] = a.before != nil
-		ips, labels := addresses()
+		ips, labels := a.outbound.route.addresses()
+		res["adapters"] = adapters()
 		res["ips"], res["ipLabels"] = ips, labels
 		a.outbound.setAddresses(ips)
 		res["hostHint"] = hostHint(len(ips) > 0)
@@ -97,6 +123,10 @@ func (a *app) run(q request) (map[string]any, error) {
 	case "host", "join":
 		if a.active != nil {
 			return fail("请先结束当前会话")
+		}
+		route := a.outbound.route
+		if !route.valid() {
+			return fail(errAdapter.Error())
 		}
 		var e error
 		if q.Op == "host" {
@@ -108,7 +138,11 @@ func (a *app) run(q request) (map[string]any, error) {
 			if err != nil || !global(ip) {
 				return fail("请选择本机公网 IPv6")
 			}
-			a.active, e = openRoom(ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok }, p.Proto == "UDP", q.Plain)
+			ips, _ := route.addresses()
+			if !slices.Contains(ips, ip.String()) {
+				return fail("开房地址不属于当前网卡，请重新选择")
+			}
+			a.active, e = openRoomOn(route, ip, fmt.Sprintf("127.0.0.1:%d", p.Port), func() bool { _, ok := lookup(q.Key); return ok }, p.Proto == "UDP", q.Plain)
 			a.key = q.Key
 		} else {
 			t, err := parse(strings.TrimSpace(q.Invite), false)
@@ -133,7 +167,7 @@ func (a *app) run(q request) (map[string]any, error) {
 			if !found {
 				return fail("本机 IPv4 地址不可用，请重新选择")
 			}
-			a.active, e = join(t, fmt.Sprintf("%s:%d", q.IP, q.Port))
+			a.active, e = joinOn(route, t, fmt.Sprintf("%s:%d", q.IP, q.Port))
 		}
 		if e != nil {
 			return fail("监听失败，请检查地址或端口占用 · " + e.Error())
@@ -262,6 +296,12 @@ func (a *app) monitor(desktop bool) {
 			return
 		}
 		if a.active != nil {
+			if !a.active.route.valid() {
+				a.active.log.add("指定网卡已断开或变更，会话关闭，未切换网卡")
+				a.close()
+				a.Unlock()
+				continue
+			}
 			_, ok := lookupIfHosting(a.key)
 			if !ok || time.Now().After(a.expires) {
 				if !ok {

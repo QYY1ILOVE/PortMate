@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -61,6 +62,7 @@ func parse(s string, test bool) (t ticket, err error) {
 func global(a netip.Addr) bool { return a.Is6() && a.Zone() == "" && a.As16()[0]&0xe0 == 0x20 }
 
 type room struct {
+	route                  adapter
 	usage                  traffic
 	plain                  bool
 	ln                     net.Listener
@@ -191,6 +193,9 @@ func hostGame(ip netip.Addr, target string, owned func() bool, udp bool) (*room,
 	return openRoom(ip, target, owned, udp, false)
 }
 func openRoom(ip netip.Addr, target string, owned func() bool, udp, plain bool) (*room, error) {
+	return openRoomOn(adapter{}, ip, target, owned, udp, plain)
+}
+func openRoomOn(route adapter, ip netip.Addr, target string, owned func() bool, udp, plain bool) (*room, error) {
 	key, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if e != nil {
 		return nil, e
@@ -202,7 +207,7 @@ func openRoom(ip netip.Addr, target string, owned func() bool, udp, plain bool) 
 		return nil, e
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, SessionTicketsDisabled: true}
-	l, e := net.Listen("tcp6", netip.AddrPortFrom(ip, 0).String())
+	l, e := route.listen(netip.AddrPortFrom(ip, 0).String())
 	if e != nil {
 		return nil, e
 	}
@@ -212,6 +217,8 @@ func openRoom(ip netip.Addr, target string, owned func() bool, udp, plain bool) 
 	t.UDP = udp
 	t.Plain = plain
 	r := newRoom(udp)
+	r.route = route
+	r.log.add(route.logLabel())
 	r.plain = plain
 	r.info = t.encode()
 	r.log.add(linkHint(ip))
@@ -296,7 +303,12 @@ func (r *room) connect(game net.Conn) error {
 		label = "连通测试"
 	}
 	a := r.trace(label + " · 正在连接房主 IPv6 TCP")
-	peer, e := net.DialTimeout("tcp6", t.Addr.String(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	peer, e := r.route.dial(ctx, "tcp6", t.Addr.String())
+	cancel()
+	if e != nil && r.route.Index != 0 {
+		return a.failure("指定网卡连接失败 · 未切换其他网卡，请检查 IPv6 路由或房主入站", e)
+	}
 	if e != nil {
 		return a.failure("IPv6 TCP 连接，检查邀请、入站规则及双方 IPv6", e)
 	}
@@ -393,7 +405,12 @@ func (r *room) probe() {
 	}()
 }
 func join(t ticket, local string) (*room, error) {
+	return joinOn(adapter{}, t, local)
+}
+func joinOn(route adapter, t ticket, local string) (*room, error) {
 	r := newRoom(t.UDP)
+	r.route = route
+	r.log.add(route.logLabel())
 	r.remote = &t
 	r.plain = t.Plain
 	if t.Plain {

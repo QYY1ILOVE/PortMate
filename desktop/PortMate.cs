@@ -12,7 +12,14 @@ class GamePort{
     public int Port,PID;
     public bool New,Allowed;
 }
+class Adapter{
+    public int Index;
+    public string Name;
+    public override string ToString(){return Index==0?Name:Name+"   (#"+Index+")";}
+}
 class Reply{
+    public Adapter[] adapters;
+    public int route;
     public string mode,info,until,entry,error;
     public int count,failed;
     public string log,protocol,hostHint,outbound,reach,advice;
@@ -56,8 +63,8 @@ class Engine : IDisposable {
             });
         }catch{Dispose();throw;}
     }
-    public Reply Call(string op,GamePort game=null,string ip=null,string invitation=null,int port=0,bool plain=false,int limit=0){
-        var body=json.Serialize(new{Op=op,Key=game==null?"":game.Key,IP=ip,Invite=invitation,Port=port,Plain=plain,Limit=limit});
+    public Reply Call(string op,GamePort game=null,string ip=null,string invitation=null,int port=0,bool plain=false,int limit=0,int route=0){
+        var body=json.Serialize(new{Op=op,Key=game==null?"":game.Key,IP=ip,Invite=invitation,Port=port,Plain=plain,Limit=limit,Route=route});
         var bytes=Encoding.UTF8.GetBytes(body+"\n");
         var stream=core.StandardInput.BaseStream;
         stream.Write(bytes,0,bytes.Length);stream.Flush();
@@ -121,7 +128,11 @@ class PortMate:Form{
     Surface Card(int x,int y,int w,int h){
         var s=new Surface{Bounds=new Rectangle(x,y,w,h)};page.Controls.Add(s);return s;
     }
+    Label routeLabel;
+    string chosenAdapter;
+    GamePort confirmingGame;
     void Clear(){
+        confirmingGame=null;
         EndApproval();waiting=false;refresh=null;stats=null;
         while(page.Controls.Count>0)page.Controls[0].Dispose();
     }
@@ -146,9 +157,9 @@ class PortMate:Form{
         network.TextAlign=ContentAlignment.MiddleRight;
         B(this,"防火墙",223,20,94,()=>ChoosePolicy(true),false,40);
         B(this,"使用帮助",766,20,106,HelpPage,false,40);
-        L(this,"PortMate   /   0.4.3  Alpha      ·      Windows",32,595,355,28,12,"687895");
-        var footer=L(this,"不使用中继    ·    按需临时放行",477,595,395,28,12,"687895");
-        footer.TextAlign=ContentAlignment.MiddleRight;
+        L(this,"PortMate   /   0.4.4  Alpha      ·      Windows",32,595,355,28,12,"687895");
+        routeLabel=L(this,"",304,595,568,28,12,"687895");
+        routeLabel.TextAlign=ContentAlignment.MiddleRight;
         FormClosed+=(s,e)=>{EndApproval();if(guard!=null)guard.Dispose();};
         FormClosing+=(s,e)=>{if(live && !ConfirmStop())e.Cancel=true;};
         pulse.Tick+=(s,e)=>{
@@ -164,22 +175,33 @@ class PortMate:Form{
         Home();pulse.Start();
     }
     void Network(Reply d){
+        var route=(d.adapters??new Adapter[0]).FirstOrDefault(n=>n.Index==d.route);
+        chosenAdapter=route==null?"所选网卡已断开":route.ToString();
+        routeLabel.Text="联机网卡   ·   "+chosenAdapter+"    /    网络检测中可切换";
         ips=d.ips??new string[0];
         network.Text="●   "+d.hostHint;
         network.ForeColor=Art.Hex(ips.Length>0?"087961":"416182");
     }
     void ShowNetwork(){
-        using(var dlg=new Form{Text="PortMate · 网络检测",ClientSize=new Size(494,296),BackColor=bg,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None})
+        using(var dlg=new Form{Text="PortMate · 网络检测",ClientSize=new Size(494,392),BackColor=bg,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None})
         using(var poll=new Timer{Interval=350}){
-            var card=new Surface{Bounds=new Rectangle(18,18,458,112)};
+            var first=core.Call("network");
+            var choices=new ComboBox{Bounds=new Rectangle(128,20,345,35),DropDownStyle=ComboBoxStyle.DropDownList,Font=F(15)};
+            L(dlg,"联机网卡",22,16,100,38,16,"182744",true);
+            dlg.Controls.Add(choices);
+            choices.Items.AddRange(first.adapters);
+            int current=Array.FindIndex(first.adapters,n=>n.Index==first.route);
+            choices.SelectedIndex=current;
+            L(dlg,live?"当前房间使用此网卡，结束会话后可切换。":"选择后立即生效，仅影响本次运行。指定网卡失败时不自动切换。",22,55,455,42,13,"586985");
+            var card=new Surface{Bounds=new Rectangle(18,112,458,112)};
             dlg.Controls.Add(card);
             L(card,"公网 IPv6 地址",18,9,254,44,16,"182744",true);
             L(card,"IPv6 出站连通性",18,59,254,44,16,"182744",true);
             var address=L(card,"",274,9,163,44,16,"416182",true);
             var outbound=L(card,"",274,59,163,44,16,"416182",true);
             address.TextAlign=outbound.TextAlign=ContentAlignment.MiddleRight;
-            var advice=L(dlg,"",21,134,454,56,15,"2358E9",true);
-            L(dlg,"手动检测会连接公共节点。换网后请重新检测。",21,187,454,32,13,"586985");
+            var advice=L(dlg,"",21,228,454,56,15,"2358E9",true);
+            L(dlg,"手动检测会连接公共节点。换网后请重新检测。",21,281,454,32,13,"586985");
             ActionButton check=null;
             Action<Reply> render=d=>{
                 address.Text=d.publicIPv6?"已检测到":"未检测到";
@@ -187,15 +209,28 @@ class PortMate:Form{
                 outbound.Text=d.outbound;
                 outbound.ForeColor=Art.Hex(d.outbound=="正常"?"087961":d.outbound=="未连通"?"985514":"586985");
                 advice.Text=d.advice;
+                choices.Enabled=!live&&!d.checking;
                 check.Enabled=!d.checking;
                 check.Text=d.checking?"检测中…":d.outbound=="未检测"?"开始检测":"重新检测";
                 poll.Enabled=d.checking;
             };
-            check=B(dlg,"开始检测",20,231,293,()=>render(core.Call("ipv6check")),true);
-            B(dlg,"关闭",327,231,147,()=>dlg.Close());
+            check=B(dlg,"开始检测",20,325,293,()=>render(core.Call("ipv6check")),true);
+            B(dlg,"关闭",327,325,147,()=>dlg.Close());
             poll.Tick+=(s,e)=>{poll.Stop();Safe(()=>render(core.Call("status")));};
-            render(core.Call("network"));
+            choices.SelectionChangeCommitted+=(s,e)=>Safe(()=>{
+                try{
+                    var selectedRoute=(Adapter)choices.SelectedItem;
+                    var reply=core.Call("select",route:selectedRoute.Index);
+                    current=choices.SelectedIndex;
+                    render(reply);
+                }catch{choices.SelectedIndex=current;throw;}
+            });
+            render(first);
             dlg.ShowDialog(this);
+            if(!live){
+                if(confirmingGame!=null&&current>=0&&first.adapters[current].Index!=first.route)Confirm();
+                else Network(core.Call("scan"));
+            }
         }
     }
     void Home(){
@@ -318,10 +353,11 @@ class PortMate:Form{
         Session(core.Call("join",null,ip,invite,port,plain));
     }
     void Confirm(){
-        var game=selected;if(game==null)return;
+        var game=confirmingGame??selected;if(game==null)return;
         var scan=core.Call("scan");Network(scan);
         var choices=ips;
         Heading("确认分享的游戏","只有点击「创建邀请」后，才会开始对外监听。");
+        confirmingGame=game;
         var c=Card(0,85,840,324);
         L(c,game.Name,25,20,777,42,22,"182744",true);
         L(c,game.Proto+"   /   "+game.Port+"       ·       进程 ID   "+game.PID,26,63,730,33,15,"596D8B");
@@ -332,7 +368,7 @@ class PortMate:Form{
         L(c,"默认 TLS 1.3 加密   ·   请保持防火墙开启",25,267,430,34,14,"586985");
         var plain=new CheckBox{BackColor=Color.White,Text="明文兼容（仅本次，有泄露风险）",Font=F(14,true),ForeColor=Art.Hex("A24412"),Bounds=new Rectangle(506,264,310,40)};
         c.Controls.Add(plain);
-        B(page,"检查网络",0,445,145,()=>{selected=game;Confirm();});
+        B(page,"网络检测",0,445,145,ShowNetwork);
         B(page,"创建邀请",630,445,210,()=>StartHost(game,choices[box.SelectedIndex],plain.Checked),true,48).Enabled=ips.Length>0;
     }
     void Join(){
@@ -353,7 +389,9 @@ class PortMate:Form{
         code.Select();
     }
     void Session(Reply d,bool preview=false){
-        Clear();live=true;bool host=d.mode=="host";pulse.Interval=800;
+        Clear();live=true;
+        routeLabel.Text="联机网卡   ·   "+chosenAdapter+"    /    结束会话后可切换";
+        bool host=d.mode=="host";pulse.Interval=800;
         guardPort=0;
         L(page,host?"房间已创建":"加入好友  /  "+d.protocol,0,0,340,45,24,"182744",true);
         B(page,"结束会话",703,0,135,()=>{if(ConfirmStop()){
@@ -425,12 +463,12 @@ class PortMate:Form{
     }
     void CopyLog(string text){
         if(String.IsNullOrWhiteSpace(text))return;
-        Clipboard.SetText("PortMate v0.4.3 Alpha\r\n"+text);
+        Clipboard.SetText("PortMate v0.4.4 Alpha\r\n"+text);
         MessageBox.Show(this,"日志已复制。请把双方日志一起发来排查。","PortMate");
     }
     void SaveLog(string text){
         using(var dlg=new SaveFileDialog{FileName="PortMate-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",Filter="文本日志|*.txt"}){
-            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.3 Alpha\r\n"+text,Encoding.UTF8);
+            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.4 Alpha\r\n"+text,Encoding.UTF8);
         }
     }
     static string SizeText(double bytes){
@@ -466,7 +504,7 @@ class PortMate:Form{
     }
     void HelpPage(){
         if(!live&&!String.IsNullOrEmpty(previousLog)&&MessageBox.Show(this,"要保存上次会话的诊断日志吗？点「否」继续查看帮助。","PortMate",MessageBoxButtons.YesNo)==DialogResult.Yes){SaveLog(previousLog);return;}
-        MessageBox.Show(this,"房主\n在游戏主菜单选择「开始检测」，再切回游戏开房。选中新增的游戏进程，确认端口，复制邀请私发给好友。\n\n玩家\n选择「加入好友」，粘贴邀请。测试通过后在游戏中填写界面显示的 IP 和端口。\n\n连不上？\n客机无需自己的公网 IPv6，能访问房主的 IPv6 即可。房主需要接收入站连接。试试交换房主或切换手机热点。请勿关闭防火墙。\n\n点顶部「防火墙」调整下次建房偏好。明文模式下游戏和聊天可能被读取，请勿使用敏感密码。流量提醒只在本场生效。\n\n测试通过后再进游戏。支持单端口 TCP 或实验性 UDP，不转发局域网广播。房间最长 4 小时。", "PortMate  ·  使用帮助");
+        MessageBox.Show(this,"房主\n在游戏主菜单选择「开始检测」，再切回游戏开房。选中新增的游戏进程，确认端口，复制邀请私发给好友。\n\n玩家\n选择「加入好友」，粘贴邀请。测试通过后在游戏中填写界面显示的 IP 和端口。\n\n连不上？\n客机无需自己的公网 IPv6，能访问房主的 IPv6 即可。房主需要接收入站连接。试试交换房主或切换手机热点。请勿关闭防火墙。\n\n点「网络检测」选择联机网卡。默认自动，手动可选 WLAN 或以太网，不改系统路由。\n\n点顶部「防火墙」调整下次建房偏好。明文模式下游戏和聊天可能被读取，请勿使用敏感密码。流量提醒只在本场生效。\n\n测试通过后再进游戏。支持单端口 TCP 或实验性 UDP，不转发局域网广播。房间最长 4 小时。", "PortMate  ·  使用帮助");
     }
     [STAThread]
     static void Main(string[] args){

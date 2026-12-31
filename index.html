@@ -17,10 +17,11 @@ td button{padding:4px 12px;font-size:13px}td:first-child{font-weight:bold}b{colo
 #empty{padding:30px;text-align:center;color:#63738b}footer{font-size:13px;margin:18px 0 32px}#target,#entry{overflow-wrap:anywhere}#stop{color:#ac3232}
 @media(max-width:650px){article{padding:14px}header small{display:none}.auto{margin-left:0}}
 </style>
-<header><strong><i>⇄</i> PortMate</strong><small>游戏联机助手　0.4.3 α</small><span class="auto" id="status">本机模式</span><button id="quit">退出程序</button></header>
+<header><strong><i>⇄</i> PortMate</strong><small>游戏联机助手　0.4.4 α</small><span class="auto" id="status">本机模式</span><button id="quit">退出程序</button></header>
 <main>
 <nav><button id="make" class="on">发现端口 · 开房</button><button id="enter">加入好友</button></nav>
 <article id="network">
+<div class="row"><b>联机网卡</b><select id="route" aria-label="联机网卡"></select><small>仅本次运行生效，指定后不会自动切换。</small></div>
 <div class="row"><span>公网 IPv6 地址　<b id="address">读取中</b></span><span>IPv6 出站连通性　<b id="outbound">未检测</b></span><button id="check6" class="auto primary">开始检测</button></div>
 <div id="advice" role="status"></div>
 <small>手动检测会连接公共节点。换网后请重新检测。</small>
@@ -100,6 +101,12 @@ async function scan(op='scan'){
 }
 let checkTimer;
 function renderCheck(d){
+ if(d.adapters){
+  $('route').replaceChildren(...d.adapters.map(a=>new Option(a.Index?a.Name+' (#'+a.Index+')':a.Name,a.Index)));
+  if(!d.adapters.some(a=>a.Index===d.route))$('route').add(new Option('所选网卡已断开',d.route));
+  $('route').value=String(d.route)
+ }
+ $('route').disabled=d.checking||!!d.mode;
  clearTimeout(checkTimer);
  $('address').textContent=d.publicIPv6?'已检测到':'未检测到';
  $('check6').disabled=d.checking;
@@ -108,13 +115,23 @@ function renderCheck(d){
  $('advice').textContent=d.advice;
  if(d.checking)checkTimer=setTimeout(tick,350)
 }
+$('route').onchange=async()=>{
+ const route=Number($('route').value);
+ $('route').disabled=true;
+ try{
+  $('msg').textContent='';
+  renderCheck(await api('select',{route}));
+  await scan();
+  if(!$('confirm').hidden)choose(selected)
+ }catch(e){$('msg').textContent=e.message;renderCheck(await api('network'))}
+};
 click('check6',async()=>renderCheck(await api('ipv6check')));
 function state(d){
  renderCheck(d);
  if(!d.mode){if(active){active=false;$('info').value='';$('status').textContent='本机模式';show('discover');$('msg').textContent='会话已结束，原邀请已失效。'}return}
  active=true;show('session');let host=d.mode==='host';
  $('status').textContent=d.reach;
- $('mode').textContent=host?'房间已创建 · 私发邀请给好友':'本地转发已就绪';
+ $('mode').textContent=(host?'房间已创建 · 私发邀请给好友':'本地转发已就绪')+' · '+($('route').selectedOptions[0]?.text||'');
  $('entry').textContent=host?'公网入口 '+d.entry+'。邀请包含地址与密钥，请勿公开。':'在游戏中通过 IP 加入下方本机地址。测试通过后再进游戏。';
  if($('info').value!==d.info)$('info').value=d.info;
  $('probe').hidden=host;$('probe').disabled=d.testing;$('output').textContent=d.log;

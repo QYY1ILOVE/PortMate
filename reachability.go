@@ -10,6 +10,7 @@ import (
 // Only an explicit user action starts this advisory check. No HTTP request,
 // invitation, or game data is sent. Never gate room joins on its result.
 type outboundCheck struct {
+	route     adapter
 	running   bool
 	ips       []string
 	result    string
@@ -46,7 +47,7 @@ func (a *app) startCheck() {
 	before := a.outbound.ips
 	dial := a.outbound.dial
 	if dial == nil {
-		dial = (&net.Dialer{}).DialContext
+		dial = a.outbound.route.dial
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -68,7 +69,7 @@ func (a *app) startCheck() {
 }
 
 func (o *outboundCheck) refresh() {
-	ips, _ := addresses()
+	ips, _ := o.route.addresses()
 	o.setAddresses(ips)
 }
 func (o *outboundCheck) setAddresses(ips []string) {
@@ -80,6 +81,7 @@ func (o *outboundCheck) setAddresses(ips []string) {
 }
 func (o *outboundCheck) summary(res map[string]any) {
 	has := len(o.ips) > 0
+	res["route"] = o.route.Index
 	res["publicIPv6"] = has
 	res["checking"] = o.running
 	state := o.result
