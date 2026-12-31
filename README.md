@@ -2,15 +2,17 @@
 
 [开发协作](AGENTS.md) · [当前交接](docs/HANDOFF.md) · [版本记录](CHANGELOG.md) · [路线图](docs/ROADMAP.md)
 
-## [下载 Windows x64 桌面版 · v0.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.4.0-alpha/PortMate-v0.4-Alpha.exe)
+## [下载 Windows x64 桌面版 · v0.4.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.4.4-alpha/PortMate-v0.4.4-Alpha.exe)
 
-双方使用同一版单文件程序 `PortMate-v0.4-Alpha.exe`，也可按文末步骤构建。旧版邀请不通用，请重新建房。建议保留默认 TLS 加密。详见[更新说明、测试范围和校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.0-alpha)。
+双方使用同一版单文件程序 `PortMate-v0.4.4-Alpha.exe`，也可按文末步骤构建。沿用 v0.4 邀请格式，v0.3 及更早版本请升级后重新建房。建议保留默认 TLS 加密。详见[更新说明、测试范围和校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.4-alpha)。
+
+本版已通过本机回环测试，跨网络双机游戏仍待验证。[回退至 v0.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.0-alpha)
 
 ### [历史下载 · v0.3 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.3.0-alpha/PortMate.exe)
 
 [备用 ZIP（附中文说明）](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.3.0-alpha/PortMate-v0.3-Windows-x64.zip) · [版本与校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.3.0-alpha) · [回退至 v0.2](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.2.0-alpha)
 
-**下文适用于 v0.4 桌面版。** 双击程序打开。无需注册、虚拟网卡或中继。需要 Windows x64 和 .NET Framework 4.8。程序未签名，请核对下载来源。
+**下文适用于 v0.4.4 桌面版。** 双击程序打开。无需注册、虚拟网卡或中继。需要 Windows x64 和 .NET Framework 4.8。程序未签名，请核对下载来源。
 
 ![PortMate 首页](desktop/home.png)
 
@@ -22,13 +24,13 @@
 4. 好友粘贴邀请，点「启动并测试连接」。默认使用 127.0.0.1 和 7777，能自选端口的游戏可填 0 自动分配。只有游戏拒绝回环地址时才切换到本机私网地址。
 5. 看到「连通测试通过」后，玩家在游戏里通过 IP 加入，分别填写窗口显示的 IP 与端口。双方保持程序打开。游戏可能将所有玩家视为来自本机。测试只验证到房主联机核心的通路和端口归属，不会向游戏发包，也不增加游戏转发计数。
 
-## v0.4.4 本地测试版 · 网络检测与网卡选择
+## 网络检测与网卡选择
 
 在「网络检测 → 联机网卡」中可保留自动选择，或指定 WLAN、以太网等已启用的网卡。选择立即生效，重启程序恢复自动。房主只列出该网卡的开房地址，出站检测、邀请测试和游戏转发都使用所选网卡。先结束会话再切换。指定失败时不会自动换网卡。
 
 这不会改动 Windows 系统路由，也不能保证避开 Clash 的所有流量过滤。
 
-点击「网络检测」里的「开始检测」，查看两项结果和一句建议。上方公开下载的 v0.4 暂不包含这一功能。
+点击「网络检测」里的「开始检测」，查看两项结果和一句建议。
 
 | 指标 | 怎么看 |
 |---|---|
@@ -39,7 +41,7 @@
 
 代理、本地隧道或节点限制可能影响判断。切换网络后请重测，实际联机以好友邀请的双向测试为准。
 
-## v0.4 使用提示
+## 使用提示
 
 - 首次建房可选自动临时放行或手动配置。不勾选「记住选择」就会每次询问。顶部「防火墙」可修改下次建房偏好，仅在本机 `%LOCALAPPDATA%\PortMate\firewall.txt` 保存选择。客机无需放行。
 - **PM4-** 默认使用 TLS 1.3。**PX4- 明文兼容**仅供可信好友排查，双方都要确认，结束后不保留此设置。请在原房间关闭后重建，不自动降级。明文模式仍用双方随机挑战、分方向的 HMAC-SHA256 和消息序号验证数据，不在连接中直接发送邀请密钥。它不保护内容机密性，旁观者可能读到聊天、游戏密码或其他信息。请勿输入敏感内容，优先使用 TLS。邀请本身含密钥，请勿公开。

@@ -1,11 +1,11 @@
 # 本次交接 · 2026-12-31
 
-**当前任务状态**　v0.4.4 Alpha 在本地分支 `feature/interface-selection`，等待双机对照测试。尚未定位部分网络中 TLS 握手超时的根因。没有正在执行的开发任务。
+**当前任务状态**　v0.4.4 Alpha 发布分支 `release/v0.4.4-alpha`，等待双机对照测试。尚未定位部分网络中 TLS 握手超时的根因。没有正在执行的开发任务。
 
 | 位置 | 基线 |
 |---|---|
 | 本地代码 | `6def659`。分支起点和回退点 `ffa37c3`，旧版代码标签 `checkpoint/v0.4.1-alpha`。后续文档提交不改变程序。 |
-| 最近公开版 | [v0.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.0-alpha)，`5e64c29`。只拉公开仓库会缺少本地更新。 |
+| 最近公开版 | [v0.4.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.4-alpha)，代码 `6def659`。上一个公开版 v0.4 Alpha 对应 `5e64c29`。 |
 | 本机测试程序 | 根目录 `PortMate-v0.4.4-Alpha.exe`。根目录无版本号的 `PortMate.exe` 是旧版 v0.3。ZIP 不带程序。 |
 
 ## 已确认
