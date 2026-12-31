@@ -2,22 +2,25 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"net"
+	"slices"
 	"time"
 )
 
 // Only an explicit user action starts this advisory check. No HTTP request,
 // invitation, or game data is sent. Never gate room joins on its result.
 type outboundCheck struct {
-	running bool
-	result  string
-	dial    func(context.Context, string, string) (net.Conn, error)
+	running   bool
+	ips       []string
+	result    string
+	completed time.Time
+	dial      func(context.Context, string, string) (net.Conn, error)
 }
 
-func checkOutbound(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error)) string {
-	// A TLS connection rules out a TCP proxy accepting locally without a reply.
-	for _, target := range []string{"www.microsoft.com:443", "www.cloudflare.com:443"} {
+func checkOutbound(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error)) bool {
+	// Fixed numeric endpoints avoid DNS and never accept a caller-supplied test target.
+	// TCP success alone is advisory: a tunnel can accept locally.
+	for _, target := range []string{"[2400:3200::1]:443", "[2606:4700:4700::1111]:443"} {
 		if ctx.Err() != nil {
 			break
 		}
@@ -26,10 +29,10 @@ func checkOutbound(ctx context.Context, dial func(context.Context, string, strin
 		cancel()
 		if err == nil {
 			c.Close()
-			return "IPv6 出站已验证，可尝试加入。具体房间请用邀请实测。"
+			return true
 		}
 	}
-	return "未能验证 IPv6 出站，检测站也可能受限。仍可用邀请测试房主。"
+	return false
 }
 
 // Called with the app lock held. Keep the desktop command loop responsive.
@@ -39,9 +42,11 @@ func (a *app) startCheck() {
 	}
 	a.outbound.running = true
 	a.outbound.result = ""
+	a.outbound.completed = time.Time{}
+	before := a.outbound.ips
 	dial := a.outbound.dial
 	if dial == nil {
-		dial = (&tls.Dialer{}).DialContext
+		dial = (&net.Dialer{}).DialContext
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -50,8 +55,61 @@ func (a *app) startCheck() {
 		a.Lock()
 		defer a.Unlock()
 		a.outbound.running = false
-		a.outbound.result = time.Now().Format("15:04:05") + "  " + result
+		a.outbound.refresh()
+		if !slices.Equal(before, a.outbound.ips) {
+			return
+		}
+		a.outbound.completed = time.Now()
+		a.outbound.result = "未连通"
+		if result {
+			a.outbound.result = "正常"
+		}
 	}()
+}
+
+func (o *outboundCheck) refresh() {
+	ips, _ := addresses()
+	o.setAddresses(ips)
+}
+func (o *outboundCheck) setAddresses(ips []string) {
+	if !slices.Equal(o.ips, ips) {
+		o.result = ""
+		o.completed = time.Time{}
+	}
+	o.ips = ips
+}
+func (o *outboundCheck) summary(res map[string]any) {
+	has := len(o.ips) > 0
+	res["publicIPv6"] = has
+	res["checking"] = o.running
+	state := o.result
+	if o.running {
+		state = "检测中…"
+	} else if state == "" || time.Since(o.completed) > time.Minute {
+		state = "未检测"
+	}
+	res["outbound"] = state
+	res["advice"] = advice(has, state)
+}
+func advice(has bool, state string) string {
+	switch state {
+	case "正常":
+		if has {
+			return "可以尝试开房或加入，开房后请好友验证入站。"
+		}
+		return "建议作为客机，粘贴好友邀请测试连接。"
+	case "未连通":
+		if has {
+			return "可尝试开房，请好友验证入站，加入前建议换网重测。"
+		}
+		return "建议切换网络或使用手机热点，仍可直接测试邀请。"
+	case "检测中…":
+		return "正在尝试连接公共节点，请稍候。"
+	}
+	if has {
+		return "可以尝试开房，有邀请也可直接测试。"
+	}
+	return "暂无开房地址，仍可用好友邀请直接测试。"
 }
 
 func hostHint(hasAddress bool) string {

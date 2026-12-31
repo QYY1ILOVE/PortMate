@@ -14,7 +14,7 @@ func TestOptionalIPv6Check(t *testing.T) {
 	calls := 0
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		calls++
-		if _, ok := ctx.Deadline(); !ok || network != "tcp6" || !strings.HasSuffix(addr, ":443") {
+		if _, ok := ctx.Deadline(); !ok || network != "tcp6" || !strings.HasSuffix(addr, ":443") || !netip.MustParseAddrPort(addr).Addr().Is6() {
 			t.Fatal("unbounded or non-v6 probe")
 		}
 		if calls != 2 {
@@ -24,11 +24,11 @@ func TestOptionalIPv6Check(t *testing.T) {
 		b.Close()
 		return a, nil
 	}
-	if !strings.Contains(checkOutbound(context.Background(), dial), "已验证") || calls != 2 {
+	if !checkOutbound(context.Background(), dial) || calls != 2 {
 		t.Fatal("fallback")
 	}
-	if msg := checkOutbound(context.Background(), dial); !strings.Contains(msg, "仍可") || strings.Contains(msg, "private") {
-		t.Fatal(msg)
+	if checkOutbound(context.Background(), dial) {
+		t.Fatal("unexpected success")
 	}
 	if !strings.Contains(hostHint(false), "仍可加入") || !strings.Contains(hostHint(true), "待验证") {
 		t.Fatal("role conflation")
@@ -59,7 +59,7 @@ func TestCheckDoesNotBlockGuest(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		res, _ = a.run(request{Op: "status"})
-		if res["checking"] == false && strings.Contains(res["outbound"].(string), "未能验证") {
+		if res["checking"] == false && res["outbound"] == "未连通" {
 			return
 		}
 		time.Sleep(time.Millisecond)
@@ -97,6 +97,31 @@ func TestRoomReachability(t *testing.T) {
 			}
 		} else if !strings.Contains(j.reachability(), "双向测试通过") || !strings.Contains(h.reachability(), "已验证") || j.count.Load() != 0 {
 			t.Fatal(j.reachability())
+		}
+	}
+}
+
+func TestRecommendations(t *testing.T) {
+	for _, tc := range []struct {
+		has         bool
+		state, want string
+	}{
+		{true, "正常", "开房或加入"}, {false, "正常", "建议作为客机"},
+		{true, "未连通", "请好友验证入站"}, {false, "未连通", "切换网络"},
+	} {
+		o := outboundCheck{result: tc.state, completed: time.Now()}
+		if tc.has {
+			o.ips = []string{"2001:db8::1"}
+		}
+		res := map[string]any{}
+		o.summary(res)
+		if res["publicIPv6"] != tc.has || res["outbound"] != tc.state || !strings.Contains(res["advice"].(string), tc.want) {
+			t.Fatal(res)
+		}
+		o.setAddresses([]string{"2001:db8::2"})
+		o.summary(res)
+		if res["outbound"] != "未检测" {
+			t.Fatal("stale result")
 		}
 	}
 }

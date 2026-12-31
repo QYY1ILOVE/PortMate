@@ -67,7 +67,10 @@ func (a *app) run(q request) (map[string]any, error) {
 	res := map[string]any{}
 	fail := func(msg string) (map[string]any, error) { return nil, fmt.Errorf("%s", msg) }
 	switch q.Op {
+	case "network":
+		a.outbound.refresh()
 	case "ipv6check":
+		a.outbound.refresh()
 		a.startCheck()
 	case "scan", "before", "reset":
 		rows, e := snapshot()
@@ -88,6 +91,7 @@ func (a *app) run(q request) (map[string]any, error) {
 		res["base"] = a.before != nil
 		ips, labels := addresses()
 		res["ips"], res["ipLabels"] = ips, labels
+		a.outbound.setAddresses(ips)
 		res["hostHint"] = hostHint(len(ips) > 0)
 		res["bindings"] = localBindings()
 	case "host", "join":
@@ -155,8 +159,7 @@ func (a *app) run(q request) (map[string]any, error) {
 	default:
 		return fail("未知操作")
 	}
-	res["checking"] = a.outbound.running
-	res["outbound"] = a.outbound.result
+	a.outbound.summary(res)
 	res["log"] = a.lastLog
 	if m := a.active; m != nil {
 		m.usage.sample(time.Now(), res)

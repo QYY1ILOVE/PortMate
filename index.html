@@ -17,13 +17,13 @@ td button{padding:4px 12px;font-size:13px}td:first-child{font-weight:bold}b{colo
 #empty{padding:30px;text-align:center;color:#63738b}footer{font-size:13px;margin:18px 0 32px}#target,#entry{overflow-wrap:anywhere}#stop{color:#ac3232}
 @media(max-width:650px){article{padding:14px}header small{display:none}.auto{margin-left:0}}
 </style>
-<header><strong><i>⇄</i> PortMate</strong><small>游戏联机助手　0.4.2 α</small><span class="auto" id="status">本机模式</span><button id="quit">退出程序</button></header>
+<header><strong><i>⇄</i> PortMate</strong><small>游戏联机助手　0.4.3 α</small><span class="auto" id="status">本机模式</span><button id="quit">退出程序</button></header>
 <main>
 <nav><button id="make" class="on">发现端口 · 开房</button><button id="enter">加入好友</button></nav>
 <article id="network">
-<div class="row"><b id="hostHint">正在检查开房地址</b><span>客机无需自己的公网 IPv6，可直接用邀请测试。</span><button id="check6" class="auto">测试 IPv6 出站</button></div>
-<div id="outbound" role="status">出站尚未检测</div>
-<small>可选检测会通过 IPv6 联系 Microsoft 和 Cloudflare，站点能看到出口 IP，不发送邀请。换网后请重新检测。</small>
+<div class="row"><span>公网 IPv6 地址　<b id="address">读取中</b></span><span>IPv6 出站连通性　<b id="outbound">未检测</b></span><button id="check6" class="auto primary">开始检测</button></div>
+<div id="advice" role="status"></div>
+<small>手动检测会连接公共节点。换网后请重新检测。</small>
 </article>
 <div role="alert" id="msg"></div>
 <section id="discover">
@@ -92,17 +92,23 @@ function render(){
  $('empty').textContent=only?'暂无匹配的新增端口。请开房后刷新，或查看全部端口。':'没有匹配的端口。请确认游戏已开房，或清除筛选条件。'
 }
 async function scan(op='scan'){
- let d=await api(op);$('hostHint').textContent=d.hostHint;renderCheck(d);rows=d.rows||[];ips=d.ips||[];ipLabels=d.ipLabels||[];base=d.base;
+ let d=await api(op);renderCheck(d);rows=d.rows||[];ips=d.ips||[];ipLabels=d.ipLabels||[];base=d.base;
  if(op==='before'||op==='reset')only=false;
  $('after').disabled=!base;$('after').className=base?'primary':'';$('before').className=base?'':'primary';
  $('guide').textContent=base?'已记录基线。现在去游戏里开房，再点击「检测新增端口」。查看全部会清除基线。':'先停在游戏主菜单，记录端口。回到游戏创建房间，再对比新增项。已开房也可以直接查看全部。';
  $('stamp').textContent='更新于 '+new Date().toLocaleTimeString();render()
 }
+let checkTimer;
 function renderCheck(d){
+ clearTimeout(checkTimer);
+ $('address').textContent=d.publicIPv6?'已检测到':'未检测到';
  $('check6').disabled=d.checking;
- $('outbound').textContent=d.checking?'正在验证 IPv6 出站…':d.outbound||'出站尚未检测'
+ $('check6').textContent=d.checking?'检测中…':d.outbound==='未检测'?'开始检测':'重新检测';
+ $('outbound').textContent=d.outbound;
+ $('advice').textContent=d.advice;
+ if(d.checking)checkTimer=setTimeout(tick,350)
 }
-click('check6',async()=>{renderCheck(await api('ipv6check'))});
+click('check6',async()=>renderCheck(await api('ipv6check')));
 function state(d){
  renderCheck(d);
  if(!d.mode){if(active){active=false;$('info').value='';$('status').textContent='本机模式';show('discover');$('msg').textContent='会话已结束，原邀请已失效。'}return}

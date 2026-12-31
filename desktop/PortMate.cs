@@ -15,8 +15,8 @@ class GamePort{
 class Reply{
     public string mode,info,until,entry,error;
     public int count,failed;
-    public string log,protocol,hostHint,outbound,reach;
-    public bool checking;
+    public string log,protocol,hostHint,outbound,reach,advice;
+    public bool checking,publicIPv6;
     public ulong sent,received;
     public bool testing,plain;
     public long seconds;
@@ -146,7 +146,7 @@ class PortMate:Form{
         network.TextAlign=ContentAlignment.MiddleRight;
         B(this,"防火墙",223,20,94,()=>ChoosePolicy(true),false,40);
         B(this,"使用帮助",766,20,106,HelpPage,false,40);
-        L(this,"PortMate   /   0.4.2  Alpha      ·      Windows",32,595,355,28,12,"687895");
+        L(this,"PortMate   /   0.4.3  Alpha      ·      Windows",32,595,355,28,12,"687895");
         var footer=L(this,"不使用中继    ·    按需临时放行",477,595,395,28,12,"687895");
         footer.TextAlign=ContentAlignment.MiddleRight;
         FormClosed+=(s,e)=>{EndApproval();if(guard!=null)guard.Dispose();};
@@ -169,25 +169,32 @@ class PortMate:Form{
         network.ForeColor=Art.Hex(ips.Length>0?"087961":"416182");
     }
     void ShowNetwork(){
-        var scan=core.Call("scan");
-        using(var dlg=new Form{Text="PortMate · 网络检测",ClientSize=new Size(560,374),BackColor=bg,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None})
+        using(var dlg=new Form{Text="PortMate · 网络检测",ClientSize=new Size(494,296),BackColor=bg,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None})
         using(var poll=new Timer{Interval=350}){
-            L(dlg,"房主  /  "+scan.hostHint,22,14,516,36,18,"182744",true);
-            L(dlg,"开房需要可用的 IPv6 地址。好友通过邀请验证后，才能确认入站。",22,50,518,42,14,"415374");
-            L(dlg,"客机  /  无需自己的公网 IPv6 地址",22,103,518,36,18,"182744",true);
-            L(dlg,"只要能访问房主就可以加入。有邀请时，直接点「启动并测试连接」最准确。",22,139,514,48,14,"415374");
-            var result=L(dlg,"",22,191,516,52,15,"2358E9",true);
-            L(dlg,"可选检测仅尝试通过 IPv6 与 Microsoft、Cloudflare 建立 TLS 连接。检测站会看到出口 IP，不发送邀请。切换网络后请重测。",22,245,518,55,13,"586985");
+            var card=new Surface{Bounds=new Rectangle(18,18,458,112)};
+            dlg.Controls.Add(card);
+            L(card,"公网 IPv6 地址",18,9,254,44,16,"182744",true);
+            L(card,"IPv6 出站连通性",18,59,254,44,16,"182744",true);
+            var address=L(card,"",274,9,163,44,16,"416182",true);
+            var outbound=L(card,"",274,59,163,44,16,"416182",true);
+            address.TextAlign=outbound.TextAlign=ContentAlignment.MiddleRight;
+            var advice=L(dlg,"",21,134,454,56,15,"2358E9",true);
+            L(dlg,"手动检测会连接公共节点。换网后请重新检测。",21,187,454,32,13,"586985");
             ActionButton check=null;
             Action<Reply> render=d=>{
+                address.Text=d.publicIPv6?"已检测到":"未检测到";
+                address.ForeColor=Art.Hex(d.publicIPv6?"087961":"586985");
+                outbound.Text=d.outbound;
+                outbound.ForeColor=Art.Hex(d.outbound=="正常"?"087961":d.outbound=="未连通"?"985514":"586985");
+                advice.Text=d.advice;
                 check.Enabled=!d.checking;
-                result.Text=d.checking?"正在验证 IPv6 出站，约需 6 秒…":String.IsNullOrEmpty(d.outbound)?"出站尚未检测":d.outbound;
+                check.Text=d.checking?"检测中…":d.outbound=="未检测"?"开始检测":"重新检测";
                 poll.Enabled=d.checking;
             };
-            check=B(dlg,"测试 IPv6 出站",22,310,190,()=>render(core.Call("ipv6check")),true);
-            B(dlg,"关闭",414,310,121,()=>dlg.Close());
+            check=B(dlg,"开始检测",20,231,293,()=>render(core.Call("ipv6check")),true);
+            B(dlg,"关闭",327,231,147,()=>dlg.Close());
             poll.Tick+=(s,e)=>{poll.Stop();Safe(()=>render(core.Call("status")));};
-            render(scan);
+            render(core.Call("network"));
             dlg.ShowDialog(this);
         }
     }
@@ -418,12 +425,12 @@ class PortMate:Form{
     }
     void CopyLog(string text){
         if(String.IsNullOrWhiteSpace(text))return;
-        Clipboard.SetText("PortMate v0.4.2 Alpha\r\n"+text);
+        Clipboard.SetText("PortMate v0.4.3 Alpha\r\n"+text);
         MessageBox.Show(this,"日志已复制。请把双方日志一起发来排查。","PortMate");
     }
     void SaveLog(string text){
         using(var dlg=new SaveFileDialog{FileName="PortMate-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",Filter="文本日志|*.txt"}){
-            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.2 Alpha\r\n"+text,Encoding.UTF8);
+            if(dlg.ShowDialog(this)==DialogResult.OK)File.WriteAllText(dlg.FileName,"PortMate v0.4.3 Alpha\r\n"+text,Encoding.UTF8);
         }
     }
     static string SizeText(double bytes){
