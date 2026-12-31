@@ -9,6 +9,7 @@ PortMate 面向能手填地址和端口的游戏。房主选本机游戏进程�
 | 桌面 | `desktop/PortMate.cs` 解包并运行 Go 核心，通过标准输入输出逐行交换 JSON。`desktop/Art.cs` 提供界面绘制。 |
 | 控制 | `main.go` 的 app.run 处理 scan、before、host、join、probe、limit、status、stop 等操作。另有本机浏览器入口 `index.html`。 |
 | 检测 | `ports_windows.go` 比对 IPv4 端口表、进程和启动时间。`address_windows.go` 生成一一对应的 ips 与 ipLabels，监听只用原始地址。 |
+| 联机网卡 | `route_windows.go` 在 IPv6 监听和拨号时设置并读回 IPV6_UNICAST_IF。network 和 scan 返回 adapters 与 route，select 接收 Route（0 为系统默认）。切换清空检测结果，检测和会话期间禁止切换。房主另校验地址归属。邀请格式不变。 |
 | 网络检测 | `reachability.go` 的 network 读取本机地址，ipv6check 手动异步尝试固定 IPv6 的 TCP 连接。status 返回 publicIPv6、checking、outbound、advice 和会话 reach。scan 另返回 hostHint。通用检测结果不参与准入。 |
 | 会话 | `room.go` 创建邀请、监听 IPv6 TCP、验证身份和游戏端口归属、探测、转发。`main.go` 监控端口与四小时到期。 |
 | 传输 | 默认 TLS 1.3。实验性明文见 `compat.go`。UDP 经 `datagram.go` 封装，保留数据报边界。 |
