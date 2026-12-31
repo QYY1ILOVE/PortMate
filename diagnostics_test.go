@@ -8,6 +8,33 @@ import (
 	"time"
 )
 
+func TestAlternativeIPv6Hint(t *testing.T) {
+	ip := netip.MustParseAddr("2001:db8::1")
+	addr := func(s string) net.Addr {
+		return &net.IPNet{IP: net.ParseIP(s), Mask: net.CIDRMask(64, 128)}
+	}
+	current, other := addr(ip.String()), addr("2001:db8::2")
+	if !hasAlternative(ip, []net.Addr{other, current}) ||
+		hasAlternative(ip, []net.Addr{current, current, addr("fe80::1")}) ||
+		hasAlternative(ip, []net.Addr{other, addr("2001:db8::3")}) {
+		t.Fatal("expected a distinct public address on the same adapter")
+	}
+	r := newRoom(false)
+	defer r.stop()
+	r.trace("test").hostHandshakeFailure(net.ErrClosed, ip)
+	if strings.Contains(r.reachability(), "重开") {
+		t.Fatal("unexpected suggestion before timeout")
+	}
+	r.tryOtherIPv6.Store(true)
+	if !strings.Contains(r.reachability(), "重开") {
+		t.Fatal("missing hint")
+	}
+	r.authenticated.Store(true)
+	if strings.Contains(r.reachability(), "重开") {
+		t.Fatal("stale hint after success")
+	}
+}
+
 func TestProbeAndLogs(t *testing.T) {
 	game, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {

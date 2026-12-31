@@ -73,6 +73,7 @@ type room struct {
 	seq, sent, received    atomic.Uint64
 	count, failed          atomic.Int32
 	probing, authenticated atomic.Bool
+	tryOtherIPv6           atomic.Bool
 	stage                  atomic.Int32
 	mu                     sync.Mutex
 	closed                 bool
@@ -249,7 +250,7 @@ func openRoomOn(route adapter, ip netip.Addr, target string, owned func() bool, 
 			err := secure.Handshake()
 			a.handshakeStats(raw)
 			if err != nil {
-				return a.failure("TLS 握手", err)
+				return a.hostHandshakeFailure(err, ip)
 			}
 			wire = secure
 			a.log("TLS 1.3 握手成功 · 等待邀请验证")

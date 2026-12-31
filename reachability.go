@@ -135,6 +135,9 @@ func (r *room) reachability() string {
 		if r.authenticated.Load() {
 			return "本场已验证好友入站"
 		}
+		if r.tryOtherIPv6.Load() {
+			return "握手超时 · 可换个 IPv6 重开房间"
+		}
 		return "等待好友验证入站"
 	}
 	if r.count.Load() > 0 {

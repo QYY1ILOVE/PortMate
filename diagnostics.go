@@ -137,6 +137,43 @@ func (m *meter) Write(p []byte) (int, error) {
 	}
 	return n, e
 }
+func hasAlternative(ip netip.Addr, addrs []net.Addr) bool {
+	var current, other bool
+	for _, addr := range addrs {
+		p, err := netip.ParsePrefix(addr.String())
+		if err != nil || !global(p.Addr()) {
+			continue
+		}
+		if p.Addr() == ip {
+			current = true
+		} else {
+			other = true
+		}
+	}
+	return current && other
+}
+
+func (a *attempt) hostHandshakeFailure(err error, ip netip.Addr) error {
+	failure := a.failure("TLS 握手", err)
+	var n net.Error
+	if !errors.As(err, &n) || !n.Timeout() || a.room.authenticated.Load() {
+		return failure
+	}
+	list, _ := net.Interfaces()
+	for _, nic := range list {
+		if nic.Flags&net.FlagUp == 0 || (a.room.route.Index != 0 && nic.Index != a.room.route.Index) {
+			continue
+		}
+		addrs, _ := nic.Addrs()
+		if hasAlternative(ip, addrs) {
+			a.room.tryOtherIPv6.Store(true)
+			a.log("可尝试结束房间，选择同一网卡的另一个 IPv6 地址重新开房，再把新邀请发给好友。")
+			break
+		}
+	}
+	return failure
+}
+
 func linkHint(ip netip.Addr) string {
 	list, _ := net.Interfaces()
 	for _, v := range list {
