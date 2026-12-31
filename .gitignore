@@ -5,3 +5,9 @@ go/
 go-list.json
 dist/
 
+# Local notes and raw diagnostics
+/PortMate-联机测试记录*.md
+/PortMate-长期开发计划.md
+/PortMate-*.txt
+/private/
+

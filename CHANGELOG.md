@@ -1,0 +1,20 @@
+# PortMate 版本记录
+
+## v0.4.1 Alpha · 本地检查点 1def1ec
+
+- 房主地址列表显示网卡名和地址类型。同一网卡内优先普通地址，非首选项后移。保留手动选择。
+- 仅改变候选地址的展示与排序，沿用 v0.4 邀请协议，不改系统 IPv6 设置。
+
+## [v0.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.0-alpha) · 5e64c29
+
+- 房主可保存放行偏好，同次运行复用授权，按房间清理临时规则。
+- 增加握手诊断、多长度回送、网卡与 IPv6 MTU 提示、流量统计与提醒。
+- 默认 PM4- 加密，另提供双方单独确认的 PX4- 明文模式。旧版邀请需重新生成。
+
+## [v0.3 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.3.0-alpha) · ad9727f
+
+增加认证连通测试、分阶段日志、临时入站助手和实验性 UDP 转发。部分网络已完成双机游戏实测。
+
+## [v0.2 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.2.0-alpha)
+
+提供 Windows 单文件桌面向导、开房前后端口检测和邀请加入流程。
