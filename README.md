@@ -2,17 +2,17 @@
 
 [开发协作](AGENTS.md) · [当前交接](docs/HANDOFF.md) · [版本记录](CHANGELOG.md) · [路线图](docs/ROADMAP.md)
 
-## [下载 Windows x64 桌面版 · v0.4.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.4.4-alpha/PortMate-v0.4.4-Alpha.exe)
+## [下载 Windows x64 桌面版 · v0.4.5 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.4.5-alpha/PortMate-v0.4.5-Alpha.exe)
 
-双方使用同一版单文件程序 `PortMate-v0.4.4-Alpha.exe`，也可按文末步骤构建。沿用 v0.4 邀请格式，v0.3 及更早版本请升级后重新建房。建议保留默认 TLS 加密。详见[更新说明、测试范围和校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.4-alpha)。
+双方使用同一版单文件程序 `PortMate-v0.4.5-Alpha.exe`，也可按文末步骤构建。沿用 v0.4 邀请格式，v0.3 及更早版本请升级后重新建房。建议保留默认 TLS 加密。详见[更新说明、测试范围和校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.5-alpha)。
 
-本版已通过本机回环测试，跨网络双机游戏仍待验证。[回退至 v0.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.0-alpha)
+本版已通过本机回环测试，跨网络双机游戏仍待验证。[回退至 v0.4.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.4-alpha)
 
 ### [历史下载 · v0.3 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.3.0-alpha/PortMate.exe)
 
 [备用 ZIP（附中文说明）](https://github.com/QYY1ILOVE/PortMate/releases/download/v0.3.0-alpha/PortMate-v0.3-Windows-x64.zip) · [版本与校验值](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.3.0-alpha) · [回退至 v0.2](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.2.0-alpha)
 
-**下文适用于 v0.4.4 桌面版。** 双击程序打开。无需注册、虚拟网卡或中继。需要 Windows x64 和 .NET Framework 4.8。程序未签名，请核对下载来源。
+**下文适用于 v0.4.5 桌面版。** 双击程序打开。无需注册、虚拟网卡或中继。需要 Windows x64 和 .NET Framework 4.8。程序未签名，请核对下载来源。
 
 ![PortMate 首页](desktop/home.png)
 
@@ -27,6 +27,8 @@
 ## 网络检测与网卡选择
 
 在「网络检测 → 联机网卡」中可保留自动选择，或指定 WLAN、以太网等已启用的网卡。选择立即生效，重启程序恢复自动。房主只列出该网卡的开房地址，出站检测、邀请测试和游戏转发都使用所选网卡。先结束会话再切换。指定失败时不会自动换网卡。
+
+如果房主看到「握手超时 · 可换个 IPv6 重开房间」，可结束房间，在同一网卡上选择另一个 IPv6 地址重新开房，并把新邀请发给好友。程序不会自动切换地址。
 
 这不会改动 Windows 系统路由，也不能保证避开 Clash 的所有流量过滤。
 

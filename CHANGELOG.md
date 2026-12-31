@@ -1,5 +1,9 @@
 # PortMate 版本记录
 
+## [v0.4.5 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.5-alpha) · 代码 1923164
+
+- 房主首次验证好友入站前，若 TLS 握手超时且同一网卡还有其他公网 IPv6，提示换地址重开房间。保留原有 TLS 和邀请格式。
+
 ## [v0.4.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.4-alpha) · 代码 6def659
 
 - 桌面和浏览器支持在「网络检测」指定联机网卡。默认自动，手动选择仅本次运行有效。检测到指定网卡断开时结束会话。沿用 v0.4 邀请协议。

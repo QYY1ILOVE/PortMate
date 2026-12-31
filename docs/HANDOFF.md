@@ -1,12 +1,12 @@
 # 本次交接 · 2026-12-31
 
-**当前任务状态**　`fix/tls-address-hint` 增加房主握手超时换地址提示，尚未发布。用户反馈开启 TLS 换临时 IPv6 后成功，超时根因仍未确认。
+**当前任务状态**　v0.4.5 Alpha（`release/v0.4.5-alpha`）增加房主握手超时换地址提示。用户反馈开启 TLS 换临时 IPv6 后成功，超时根因仍未确认。
 
 | 位置 | 基线 |
 |---|---|
-| 本地代码 | `e96ae85`。分支起点和回退点 `346709d`（v0.4.4 Alpha）。本地提示版为 `dist/PortMate.exe`，沿用原版本号。 |
-| 最近公开版 | [v0.4.4 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.4-alpha)，代码 `6def659`。上一个公开版 v0.4 Alpha 对应 `5e64c29`。 |
-| 本机测试程序 | 根目录 `PortMate-v0.4.4-Alpha.exe`。根目录无版本号的 `PortMate.exe` 是旧版 v0.3。ZIP 不带程序。 |
+| 本地代码 | `1923164`，提示功能 `e96ae85`，回退点 `346709d`。 |
+| 最近公开版 | [v0.4.5 Alpha](https://github.com/QYY1ILOVE/PortMate/releases/tag/v0.4.5-alpha)，上一版 v0.4.4 Alpha。 |
+| 本机测试程序 | 根目录 `PortMate-v0.4.5-Alpha.exe`，保留 v0.4.4 供对照。 |
 
 ## 已确认
 
@@ -18,7 +18,7 @@
 
 - v0.4.1 在桌面和浏览器显示网卡名及 IPv6 类型，同一网卡优先普通地址。随机后缀仅标注「可能为临时地址」。沿用 v0.4 邀请协议。
 - 本机已通过 Go 完整回归、go vet、PowerShell 防火墙模拟。TestFixture 单独运行时跳过，由 TestDetect 启动子进程覆盖。已核对一组真实 WLAN 地址分类和本地打包文件哈希。
-- 双机游戏成功记录来自 v0.3。新版真实入站、UAC 复用、断开清理和跨网兼容性仍待实测。
+- v0.3 有双机游戏成功记录，v0.4.4 有切换临时地址后 TLS 联机成功的反馈。新版真实入站、UAC 复用、断开清理和跨网兼容性仍待实测。
 
 ## 下一步
 
